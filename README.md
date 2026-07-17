@@ -50,7 +50,7 @@ Requirements: Windows, [Visual Studio 2022 Build Tools](https://visualstudio.mic
 (C++ workload).
 
 ```bat
-git clone https://github.com/ghalcyon/manglish.git
+git clone https://github.com/g-halcyon/manglish.git
 cd manglish
 build.bat                                :: build the interpreter (manglish.exe)
 
