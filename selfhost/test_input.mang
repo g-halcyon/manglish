@@ -1,0 +1,39 @@
+// Test program for the self-hosted compiler (bootstrap subset)
+cheyyuka fibonacci(n) {
+    engil (n < 2) {
+        thirichu n
+    }
+    thirichu fibonacci(n - 1) + fibonacci(n - 2)
+}
+
+cheyyuka greet(name) {
+    thirichu "Namaskaram, " + name + "!"
+}
+
+kanikkuka greet("Lokame")
+
+ithu i = 0
+vare (i < 10) {
+    kanikkuka "fib(" + i + ") = " + fibonacci(i)
+    ithu i = i + 1
+}
+
+ithu s = "manglish"
+kanikkuka "neelam: " + neelam(s)
+kanikkuka "substring: " + kandupidikka(s, 0, 4)
+
+engil (neelam(s) > 5) {
+    kanikkuka "valiya vakku (long word)"
+} illengil {
+    kanikkuka "cheriya vakku (short word)"
+}
+
+ithu total = 0
+ithu k = 1
+vare (k <= 100) {
+    engil (k % 2 == 0) {
+        ithu total = total + k
+    }
+    ithu k = k + 1
+}
+kanikkuka "2 muthal 100 vare irattakalude thuka: " + total

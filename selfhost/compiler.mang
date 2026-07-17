@@ -1,0 +1,478 @@
+// ============================================================================
+// The self-hosted Manglish compiler — written in Manglish itself.
+//
+// Reads a Manglish program (bootstrap subset) and emits C++ code that is
+// compiled against selfhost/preamble.h.
+//
+// Subset: numbers, strings, booleans, arithmetic/comparison/logic operators,
+// ithu assignment, kanikkuka, engil/illengil, vare, thodaruka, avasanipikkuka,
+// cheyyuka/thirichu, function calls, builtins (neelam, vakku, akkam,
+// kandupidikka, parayuka).
+//
+// Usage:  manglish selfhost/compiler.mang <input.mang> [output.cpp]
+// ============================================================================
+
+// ---------------- character helpers ----------------
+cheyyuka isDigit(ch) {
+    thirichu ch >= "0" && ch <= "9"
+}
+
+cheyyuka isAlpha(ch) {
+    thirichu (ch >= "a" && ch <= "z") || (ch >= "A" && ch <= "Z") || ch == "_"
+}
+
+cheyyuka isAlnum(ch) {
+    thirichu isAlpha(ch) || isDigit(ch)
+}
+
+cheyyuka isKw(w) {
+    thirichu w == "ithu" || w == "kanikkuka" || w == "engil" || w == "illengil" || w == "vare" || w == "cheyyuka" || w == "thirichu" || w == "sheri" || w == "thetu" || w == "thodaruka" || w == "avasanipikkuka"
+}
+
+// ---------------- lexer ----------------
+cheyyuka addTok(tt, tv) {
+    koottuka(TT, tt)
+    koottuka(TV, tv)
+    thirichu 0
+}
+
+cheyyuka lex() {
+    ithu i = 0
+    ithu n = neelam(SRC)
+    vare (i < n) {
+        ithu ch = SRC[i]
+        engil (ch == " " || ch == "\t" || ch == "\r" || ch == "\n") {
+            ithu i = i + 1
+            thodaruka
+        }
+        engil (ch == "/" && i + 1 < n && SRC[i + 1] == "/") {
+            vare (i < n && SRC[i] != "\n") {
+                ithu i = i + 1
+            }
+            thodaruka
+        }
+        engil (isDigit(ch)) {
+            ithu txt = ""
+            vare (i < n && (isDigit(SRC[i]) || SRC[i] == ".")) {
+                ithu txt = txt + SRC[i]
+                ithu i = i + 1
+            }
+            addTok("num", txt)
+            thodaruka
+        }
+        engil (isAlpha(ch)) {
+            ithu txt = ""
+            vare (i < n && isAlnum(SRC[i])) {
+                ithu txt = txt + SRC[i]
+                ithu i = i + 1
+            }
+            engil (isKw(txt)) {
+                addTok("kw", txt)
+            } illengil {
+                addTok("id", txt)
+            }
+            thodaruka
+        }
+        engil (ch == QUOTE) {
+            // store the raw escaped text; Manglish escapes == C++ escapes
+            ithu i = i + 1
+            ithu txt = ""
+            vare (i < n && SRC[i] != QUOTE) {
+                engil (SRC[i] == BSLASH && i + 1 < n) {
+                    ithu txt = txt + SRC[i] + SRC[i + 1]
+                    ithu i = i + 2
+                } illengil {
+                    ithu txt = txt + SRC[i]
+                    ithu i = i + 1
+                }
+            }
+            ithu i = i + 1
+            addTok("str", txt)
+            thodaruka
+        }
+        ithu two = ""
+        engil (i + 1 < n) {
+            ithu two = ch + SRC[i + 1]
+        }
+        engil (two == "==" || two == "!=" || two == "<=" || two == ">=" || two == "&&" || two == "||") {
+            addTok("op", two)
+            ithu i = i + 2
+            thodaruka
+        }
+        addTok("op", ch)
+        ithu i = i + 1
+    }
+    addTok("eof", "")
+    thirichu 0
+}
+
+// ---------------- parser helpers ----------------
+cheyyuka peekT() {
+    thirichu TT[POS]
+}
+
+cheyyuka peekV() {
+    thirichu TV[POS]
+}
+
+cheyyuka adv() {
+    ithu v = TV[POS]
+    ithu POS = POS + 1
+    thirichu v
+}
+
+cheyyuka atOp(x) {
+    thirichu TT[POS] == "op" && TV[POS] == x
+}
+
+cheyyuka expect(want) {
+    engil (TV[POS] != want) {
+        kanikkuka "Compile error: pratheekshichathu '" + want + "', kittiyathu '" + TV[POS] + "'"
+        ithu ERRORS = ERRORS + 1
+        thirichu ""
+    }
+    thirichu adv()
+}
+
+// ---------------- codegen helpers ----------------
+cheyyuka emit(s) {
+    engil (INFN == 1) {
+        ithu FOUT = FOUT + s
+    } illengil {
+        ithu MOUT = MOUT + s
+    }
+    thirichu 0
+}
+
+cheyyuka isDeclared(nm) {
+    ithu lst = DECLMAIN
+    engil (INFN == 1) {
+        ithu lst = DECLFN
+    }
+    ithu k = 0
+    vare (k < neelam(lst)) {
+        engil (lst[k] == nm) {
+            thirichu 1
+        }
+        ithu k = k + 1
+    }
+    thirichu 0
+}
+
+cheyyuka declare(nm) {
+    engil (INFN == 1) {
+        koottuka(DECLFN, nm)
+    } illengil {
+        koottuka(DECLMAIN, nm)
+    }
+    thirichu 0
+}
+
+cheyyuka callCode(nm, argsStr) {
+    engil (nm == "neelam") {
+        thirichu "m_len(" + argsStr + ")"
+    }
+    engil (nm == "vakku") {
+        thirichu "m_tostr(" + argsStr + ")"
+    }
+    engil (nm == "akkam") {
+        thirichu "m_tonum(" + argsStr + ")"
+    }
+    engil (nm == "kandupidikka") {
+        thirichu "m_substr(" + argsStr + ")"
+    }
+    engil (nm == "parayuka") {
+        thirichu "m_input(" + argsStr + ")"
+    }
+    thirichu "f_" + nm + "(" + argsStr + ")"
+}
+
+// ---------------- expressions (return C++ code strings) ----------------
+cheyyuka parsePrimary() {
+    ithu t = peekT()
+    ithu v = peekV()
+    engil (t == "num") {
+        adv()
+        thirichu "MValue(" + v + ")"
+    }
+    engil (t == "str") {
+        adv()
+        thirichu "MValue(" + QUOTE + v + QUOTE + ")"
+    }
+    engil (t == "kw" && v == "sheri") {
+        adv()
+        thirichu "MValue(1)"
+    }
+    engil (t == "kw" && v == "thetu") {
+        adv()
+        thirichu "MValue(0)"
+    }
+    engil (t == "id") {
+        adv()
+        engil (atOp("(")) {
+            adv()
+            ithu argsStr = ""
+            engil (!atOp(")")) {
+                ithu argsStr = parseExpr()
+                vare (atOp(",")) {
+                    adv()
+                    ithu argsStr = argsStr + ", " + parseExpr()
+                }
+            }
+            expect(")")
+            thirichu callCode(v, argsStr)
+        }
+        thirichu "v_" + v
+    }
+    engil (t == "op" && v == "(") {
+        adv()
+        ithu inner = parseExpr()
+        expect(")")
+        thirichu "(" + inner + ")"
+    }
+    kanikkuka "Compile error: manasilakatha token '" + v + "'"
+    ithu ERRORS = ERRORS + 1
+    adv()
+    thirichu "MValue(0)"
+}
+
+cheyyuka parseUnary() {
+    engil (atOp("-")) {
+        adv()
+        thirichu "m_neg(" + parseUnary() + ")"
+    }
+    engil (atOp("!")) {
+        adv()
+        thirichu "m_not(" + parseUnary() + ")"
+    }
+    thirichu parsePrimary()
+}
+
+cheyyuka parseMul() {
+    ithu left = parseUnary()
+    vare (atOp("*") || atOp("/") || atOp("%")) {
+        ithu op = adv()
+        ithu fn = "m_mul"
+        engil (op == "/") {
+            ithu fn = "m_div"
+        }
+        engil (op == "%") {
+            ithu fn = "m_mod"
+        }
+        ithu left = fn + "(" + left + ", " + parseUnary() + ")"
+    }
+    thirichu left
+}
+
+cheyyuka parseAdd() {
+    ithu left = parseMul()
+    vare (atOp("+") || atOp("-")) {
+        ithu op = adv()
+        ithu fn = "m_add"
+        engil (op == "-") {
+            ithu fn = "m_sub"
+        }
+        ithu left = fn + "(" + left + ", " + parseMul() + ")"
+    }
+    thirichu left
+}
+
+cheyyuka parseCmp() {
+    ithu left = parseAdd()
+    vare (atOp("==") || atOp("!=") || atOp("<") || atOp(">") || atOp("<=") || atOp(">=")) {
+        ithu op = adv()
+        ithu fn = "m_eq"
+        engil (op == "!=") {
+            ithu fn = "m_ne"
+        }
+        engil (op == "<") {
+            ithu fn = "m_lt"
+        }
+        engil (op == ">") {
+            ithu fn = "m_gt"
+        }
+        engil (op == "<=") {
+            ithu fn = "m_le"
+        }
+        engil (op == ">=") {
+            ithu fn = "m_ge"
+        }
+        ithu left = fn + "(" + left + ", " + parseAdd() + ")"
+    }
+    thirichu left
+}
+
+cheyyuka parseAnd() {
+    ithu left = parseCmp()
+    vare (atOp("&&")) {
+        adv()
+        ithu left = "m_and(" + left + ", " + parseCmp() + ")"
+    }
+    thirichu left
+}
+
+cheyyuka parseOr() {
+    ithu left = parseAnd()
+    vare (atOp("||")) {
+        adv()
+        ithu left = "m_or(" + left + ", " + parseAnd() + ")"
+    }
+    thirichu left
+}
+
+cheyyuka parseExpr() {
+    thirichu parseOr()
+}
+
+// ---------------- statements ----------------
+cheyyuka parseBlock() {
+    expect("{")
+    vare (!atOp("}") && peekT() != "eof") {
+        parseStmt()
+    }
+    expect("}")
+    thirichu 0
+}
+
+cheyyuka parseStmt() {
+    ithu t = peekT()
+    ithu v = peekV()
+    engil (t == "kw" && v == "ithu") {
+        adv()
+        ithu nm = adv()
+        expect("=")
+        ithu ex = parseExpr()
+        engil (isDeclared(nm)) {
+            emit(IND + "v_" + nm + " = " + ex + ";" + NL)
+        } illengil {
+            declare(nm)
+            emit(IND + "MValue v_" + nm + " = " + ex + ";" + NL)
+        }
+        thirichu 0
+    }
+    engil (t == "kw" && v == "kanikkuka") {
+        adv()
+        emit(IND + "m_print(" + parseExpr() + ");" + NL)
+        thirichu 0
+    }
+    engil (t == "kw" && v == "engil") {
+        adv()
+        expect("(")
+        ithu cond = parseExpr()
+        expect(")")
+        emit(IND + "if (m_truthy(" + cond + ")) {" + NL)
+        parseBlock()
+        emit(IND + "}" + NL)
+        engil (peekT() == "kw" && peekV() == "illengil") {
+            adv()
+            emit(IND + "else {" + NL)
+            engil (peekT() == "kw" && peekV() == "engil") {
+                parseStmt()
+            } illengil {
+                parseBlock()
+            }
+            emit(IND + "}" + NL)
+        }
+        thirichu 0
+    }
+    engil (t == "kw" && v == "vare") {
+        adv()
+        expect("(")
+        ithu cond = parseExpr()
+        expect(")")
+        emit(IND + "while (m_truthy(" + cond + ")) {" + NL)
+        parseBlock()
+        emit(IND + "}" + NL)
+        thirichu 0
+    }
+    engil (t == "kw" && v == "thirichu") {
+        adv()
+        engil (atOp("}")) {
+            emit(IND + "return MValue();" + NL)
+        } illengil {
+            emit(IND + "return " + parseExpr() + ";" + NL)
+        }
+        thirichu 0
+    }
+    engil (t == "kw" && v == "thodaruka") {
+        adv()
+        emit(IND + "continue;" + NL)
+        thirichu 0
+    }
+    engil (t == "kw" && v == "avasanipikkuka") {
+        adv()
+        emit(IND + "break;" + NL)
+        thirichu 0
+    }
+    // bare expression statement (function call)
+    emit(IND + parseExpr() + ";" + NL)
+    thirichu 0
+}
+
+cheyyuka parseFunc() {
+    adv()
+    ithu nm = adv()
+    expect("(")
+    ithu INFN = 1
+    ithu DECLFN = shreni[]
+    ithu params = ""
+    engil (!atOp(")")) {
+        ithu p = adv()
+        koottuka(DECLFN, p)
+        ithu params = "MValue v_" + p
+        vare (atOp(",")) {
+            adv()
+            ithu p = adv()
+            koottuka(DECLFN, p)
+            ithu params = params + ", MValue v_" + p
+        }
+    }
+    expect(")")
+    ithu PROTO = PROTO + "MValue f_" + nm + "(" + params + ");" + NL
+    emit("MValue f_" + nm + "(" + params + ") {" + NL)
+    parseBlock()
+    emit(IND + "return MValue();" + NL + "}" + NL + NL)
+    ithu INFN = 0
+    thirichu 0
+}
+
+// ---------------- driver ----------------
+ithu QUOTE = "\""
+ithu BSLASH = "\\"
+ithu NL = "\n"
+ithu IND = "    "
+ithu TT = shreni[]
+ithu TV = shreni[]
+ithu POS = 0
+ithu FOUT = ""
+ithu MOUT = ""
+ithu PROTO = ""
+ithu INFN = 0
+ithu ERRORS = 0
+ithu DECLFN = shreni[]
+ithu DECLMAIN = shreni[]
+
+engil (neelam(ARGS) < 1) {
+    kanikkuka "Upayogam: manglish selfhost/compiler.mang <input.mang> [output.cpp]"
+} illengil {
+    ithu SRC = vayikkuka(ARGS[0])
+    ithu outFile = "out.cpp"
+    engil (neelam(ARGS) >= 2) {
+        ithu outFile = ARGS[1]
+    }
+    lex()
+    vare (peekT() != "eof") {
+        engil (peekT() == "kw" && peekV() == "cheyyuka") {
+            parseFunc()
+        } illengil {
+            parseStmt()
+        }
+    }
+    engil (ERRORS > 0) {
+        kanikkuka "Ayyo! " + ERRORS + " compile errors."
+    } illengil {
+        ithu final = "#include " + QUOTE + "preamble.h" + QUOTE + NL + NL + PROTO + NL + FOUT + "int main() {" + NL + MOUT + IND + "return 0;" + NL + "}" + NL
+        ezhuthuka(outFile, final)
+        kanikkuka "Ezhuthi (wrote): " + outFile
+    }
+}

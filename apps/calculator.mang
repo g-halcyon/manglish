@@ -1,0 +1,313 @@
+// ============================================================================
+// Kanakku Yanthram — a calculator app written entirely in Manglish
+//
+// A real expression parser (tokenizer + recursive descent), not an eval hack:
+//   =>  2 + 3 * (4 - 1)
+//   =>  ans ^ 2                  previous answer in new expressions
+//   =>  veru(2)                  square root (Newton's method, converges
+//                                using pandu — time travel!)
+//   =>  pi * 10 ^ 2
+//   =>  charithram               full answer history      (orma ANS)
+//   =>  madakkuka                undo the last answer     (madakkuka ANS)
+//   =>  sahayam                  help
+//   =>  purathu                  quit (or a blank line)
+//
+// Run:  manglish apps\calculator.mang
+// ============================================================================
+
+// ---------------- helpers ----------------
+cheyyuka isDigitC(ch) {
+    thirichu ch >= "0" && ch <= "9"
+}
+
+cheyyuka isAlphaC(ch) {
+    thirichu (ch >= "a" && ch <= "z") || (ch >= "A" && ch <= "Z")
+}
+
+cheyyuka trim(s) {
+    ithu a = 0
+    ithu b = neelam(s)
+    vare (a < b && (s[a] == " " || s[a] == "\t" || s[a] == "\r")) {
+        ithu a = a + 1
+    }
+    vare (b > a && (s[b - 1] == " " || s[b - 1] == "\t" || s[b - 1] == "\r")) {
+        ithu b = b - 1
+    }
+    thirichu kandupidikka(s, a, b - a)
+}
+
+// Square root by Newton's method. The loop stops when the guess stops
+// moving — compared against its own previous value with pandu. No temp
+// variable, no iteration counter: the variable's history IS the state.
+cheyyuka veru(x) {
+    engil (x < 0) {
+        ithu CERR = "negative number-inu veru illa (no real square root)"
+        thirichu 0
+    }
+    engil (x == 0) {
+        thirichu 0
+    }
+    ithu g = x
+    ithu g = (g + x / g) / 2
+    vare (g - pandu g > 0.0000000001 || pandu g - g > 0.0000000001) {
+        ithu g = (g + x / g) / 2
+    }
+    thirichu g
+}
+
+// Integer power (^), right-associative, negative exponents allowed.
+cheyyuka ipow(b, e) {
+    engil (e % 1 != 0) {
+        ithu CERR = "'^' inu muzhuvan number venam (integer exponent required)"
+        thirichu 0
+    }
+    engil (e < 0) {
+        engil (b == 0) {
+            ithu CERR = "poojyam kondu harikkaruth (division by zero)"
+            thirichu 0
+        }
+        thirichu 1 / ipow(b, 0 - e)
+    }
+    ithu r = 1
+    ithu k = 0
+    vare (k < e) {
+        ithu r = r * b
+        ithu k = k + 1
+    }
+    thirichu r
+}
+
+// ---------------- tokenizer ----------------
+cheyyuka lexCalc(s) {
+    ithu CTT = shreni[]
+    ithu CTV = shreni[]
+    ithu i = 0
+    ithu n = neelam(s)
+    vare (i < n) {
+        ithu ch = s[i]
+        engil (ch == " " || ch == "\t" || ch == "\r") {
+            ithu i = i + 1
+            thodaruka
+        }
+        engil (isDigitC(ch) || ch == ".") {
+            ithu txt = ""
+            vare (i < n && (isDigitC(s[i]) || s[i] == ".")) {
+                ithu txt = txt + s[i]
+                ithu i = i + 1
+            }
+            engil (txt == ".") {
+                ithu CERR = "'.' oru number alla"
+                thirichu 0
+            }
+            koottuka(CTT, "num")
+            koottuka(CTV, txt)
+            thodaruka
+        }
+        engil (isAlphaC(ch)) {
+            ithu txt = ""
+            vare (i < n && isAlphaC(s[i])) {
+                ithu txt = txt + s[i]
+                ithu i = i + 1
+            }
+            koottuka(CTT, "word")
+            koottuka(CTV, txt)
+            thodaruka
+        }
+        engil (ch == "+" || ch == "-" || ch == "*" || ch == "/" || ch == "%" || ch == "^" || ch == "(" || ch == ")") {
+            koottuka(CTT, "op")
+            koottuka(CTV, ch)
+            ithu i = i + 1
+            thodaruka
+        }
+        ithu CERR = "ariyatha character: '" + ch + "'"
+        thirichu 0
+    }
+    koottuka(CTT, "eof")
+    koottuka(CTV, "")
+    thirichu 0
+}
+
+// ---------------- parser / evaluator ----------------
+cheyyuka pkT() {
+    thirichu CTT[CPOS]
+}
+
+cheyyuka pkV() {
+    thirichu CTV[CPOS]
+}
+
+cheyyuka advC() {
+    ithu v = CTV[CPOS]
+    ithu CPOS = CPOS + 1
+    thirichu v
+}
+
+cheyyuka primC() {
+    engil (CERR != "") {
+        thirichu 0
+    }
+    engil (pkT() == "num") {
+        thirichu akkam(advC())
+    }
+    engil (pkT() == "word") {
+        ithu w = advC()
+        engil (w == "ans") {
+            thirichu ANS
+        }
+        engil (w == "pi") {
+            thirichu 3.14159265358979
+        }
+        engil (w == "veru") {
+            engil (pkV() != "(") {
+                ithu CERR = "veru-inu shesham '(' venam"
+                thirichu 0
+            }
+            advC()
+            ithu v = addC()
+            engil (pkV() == ")") {
+                advC()
+            } illengil {
+                ithu CERR = "')' kanunnilla (missing closing paren)"
+            }
+            thirichu veru(v)
+        }
+        ithu CERR = "ariyatha vakku: '" + w + "'"
+        thirichu 0
+    }
+    engil (pkT() == "op" && pkV() == "(") {
+        advC()
+        ithu v = addC()
+        engil (pkV() == ")") {
+            advC()
+        } illengil {
+            ithu CERR = "')' kanunnilla (missing closing paren)"
+        }
+        thirichu v
+    }
+    ithu CERR = "pratheekshikkatha token: '" + pkV() + "'"
+    thirichu 0
+}
+
+cheyyuka powC() {
+    ithu base = primC()
+    engil (CERR == "" && pkT() == "op" && pkV() == "^") {
+        advC()
+        thirichu ipow(base, unaryC())     // exponent via unaryC: right-assoc, allows 2^-3
+    }
+    thirichu base
+}
+
+cheyyuka unaryC() {
+    engil (pkT() == "op" && pkV() == "-") {
+        advC()
+        thirichu 0 - unaryC()
+    }
+    thirichu powC()
+}
+
+cheyyuka mulC() {
+    ithu left = unaryC()
+    vare (CERR == "" && pkT() == "op" && (pkV() == "*" || pkV() == "/" || pkV() == "%")) {
+        ithu op = advC()
+        ithu right = unaryC()
+        engil (CERR != "") {
+            thirichu 0
+        }
+        engil ((op == "/" || op == "%") && right == 0) {
+            ithu CERR = "poojyam kondu harikkaruth (division by zero)"
+            thirichu 0
+        }
+        engil (op == "*") {
+            ithu left = left * right
+        } illengil engil (op == "/") {
+            ithu left = left / right
+        } illengil {
+            ithu left = left % right
+        }
+    }
+    thirichu left
+}
+
+cheyyuka addC() {
+    ithu left = mulC()
+    vare (CERR == "" && pkT() == "op" && (pkV() == "+" || pkV() == "-")) {
+        ithu op = advC()
+        ithu right = mulC()
+        engil (op == "+") {
+            ithu left = left + right
+        } illengil {
+            ithu left = left - right
+        }
+    }
+    thirichu left
+}
+
+cheyyuka evalLine(s) {
+    ithu CERR = ""
+    ithu CPOS = 0
+    lexCalc(s)
+    engil (CERR != "") {
+        thirichu 0
+    }
+    ithu r = addC()
+    engil (CERR == "" && pkT() != "eof") {
+        ithu CERR = "avasanam extra token: '" + pkV() + "'"
+    }
+    thirichu r
+}
+
+// ---------------- the app ----------------
+ithu CTT = shreni[]
+ithu CTV = shreni[]
+ithu CPOS = 0
+ithu CERR = ""
+ithu ANS = 0
+
+kanikkuka "======================================="
+kanikkuka " Kanakku Yanthram — Manglish Calculator"
+kanikkuka "======================================="
+kanikkuka "Ezhuthuka: 2 + 3 * (4 - 1), ans ^ 2, veru(2), pi * 4 ..."
+kanikkuka "Commands: sahayam | charithram | madakkuka | purathu"
+kanikkuka ""
+
+vare (sheri) {
+    ithu raw = parayuka("=> ")
+    engil (tharam(raw) == "akkam") {
+        ithu raw = vakku(raw)
+    }
+    ithu inp = trim(raw)
+    engil (inp == "" || inp == "purathu" || inp == "exit") {
+        kanikkuka "Poyi varaam! (goodbye)"
+        avasanipikkuka
+    }
+    engil (inp == "sahayam" || inp == "help") {
+        kanikkuka "  <expression>   +  -  *  /  %  ^  ( )  ans  pi  veru(x)"
+        kanikkuka "  charithram     ella utharangalum kanikkuka (show answer history)"
+        kanikkuka "  madakkuka      avasaanathe utharam ozhivakkuka (undo last answer)"
+        kanikkuka "  purathu        nirthuka (quit; blank line also quits)"
+        thodaruka
+    }
+    engil (inp == "charithram" || inp == "history") {
+        kanikkuka "Charithram: " + vakku(orma ANS)
+        thodaruka
+    }
+    engil (inp == "madakkuka" || inp == "undo") {
+        engil (neelam(orma ANS) > 1) {
+            madakkuka ANS
+            kanikkuka "Madakki. ans = " + ANS
+        } illengil {
+            kanikkuka "Madakkaan onnumilla (nothing to undo)"
+        }
+        thodaruka
+    }
+    ithu r = evalLine(inp)
+    engil (CERR != "") {
+        kanikkuka "Ayyo! " + CERR
+        thodaruka
+    }
+    ithu ANS = r
+    kanikkuka "= " + ANS
+    engil (neelam(orma ANS) > 2) {
+        kanikkuka "  (munpathe utharathil ninnu maattam: " + (ANS - pandu ANS) + ")"
+    }
+}

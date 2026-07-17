@@ -1,0 +1,323 @@
+// ============================================================================
+// Kanakku Yanthram GUI — a windowed calculator written entirely in Manglish
+//
+// The window, buttons, and display come from the janala_* builtins; every
+// bit of logic — the expression tokenizer, the recursive-descent parser,
+// Newton's-method square root, and the time-travel undo — is Manglish.
+//
+// Run:  manglish apps\calculator_gui.mang
+// ============================================================================
+
+// ---------------- expression engine (same design as the CLI calculator) ----
+cheyyuka isDigitC(ch) {
+    thirichu ch >= "0" && ch <= "9"
+}
+
+cheyyuka isAlphaC(ch) {
+    thirichu (ch >= "a" && ch <= "z") || (ch >= "A" && ch <= "Z")
+}
+
+// Newton's method; the convergence check compares the guess with its own
+// previous value via pandu — time travel instead of a temp variable.
+cheyyuka veru(x) {
+    engil (x < 0) {
+        ithu CERR = "veru: negative alla"
+        thirichu 0
+    }
+    engil (x == 0) {
+        thirichu 0
+    }
+    ithu g = x
+    ithu g = (g + x / g) / 2
+    vare (g - pandu g > 0.0000000001 || pandu g - g > 0.0000000001) {
+        ithu g = (g + x / g) / 2
+    }
+    thirichu g
+}
+
+cheyyuka ipow(b, e) {
+    engil (e % 1 != 0) {
+        ithu CERR = "'^' inu muzhuvan number venam"
+        thirichu 0
+    }
+    engil (e < 0) {
+        engil (b == 0) {
+            ithu CERR = "poojyam kondu harikkaruth"
+            thirichu 0
+        }
+        thirichu 1 / ipow(b, 0 - e)
+    }
+    ithu r = 1
+    ithu k = 0
+    vare (k < e) {
+        ithu r = r * b
+        ithu k = k + 1
+    }
+    thirichu r
+}
+
+cheyyuka lexCalc(s) {
+    ithu CTT = shreni[]
+    ithu CTV = shreni[]
+    ithu i = 0
+    ithu n = neelam(s)
+    vare (i < n) {
+        ithu ch = s[i]
+        engil (ch == " ") {
+            ithu i = i + 1
+            thodaruka
+        }
+        engil (isDigitC(ch) || ch == ".") {
+            ithu txt = ""
+            vare (i < n && (isDigitC(s[i]) || s[i] == ".")) {
+                ithu txt = txt + s[i]
+                ithu i = i + 1
+            }
+            engil (txt == ".") {
+                ithu CERR = "'.' oru number alla"
+                thirichu 0
+            }
+            koottuka(CTT, "num")
+            koottuka(CTV, txt)
+            thodaruka
+        }
+        engil (isAlphaC(ch)) {
+            ithu txt = ""
+            vare (i < n && isAlphaC(s[i])) {
+                ithu txt = txt + s[i]
+                ithu i = i + 1
+            }
+            koottuka(CTT, "word")
+            koottuka(CTV, txt)
+            thodaruka
+        }
+        engil (ch == "+" || ch == "-" || ch == "*" || ch == "/" || ch == "%" || ch == "^" || ch == "(" || ch == ")") {
+            koottuka(CTT, "op")
+            koottuka(CTV, ch)
+            ithu i = i + 1
+            thodaruka
+        }
+        ithu CERR = "ariyatha character: '" + ch + "'"
+        thirichu 0
+    }
+    koottuka(CTT, "eof")
+    koottuka(CTV, "")
+    thirichu 0
+}
+
+cheyyuka pkT() {
+    thirichu CTT[CPOS]
+}
+
+cheyyuka pkV() {
+    thirichu CTV[CPOS]
+}
+
+cheyyuka advC() {
+    ithu v = CTV[CPOS]
+    ithu CPOS = CPOS + 1
+    thirichu v
+}
+
+cheyyuka primC() {
+    engil (CERR != "") {
+        thirichu 0
+    }
+    engil (pkT() == "num") {
+        thirichu akkam(advC())
+    }
+    engil (pkT() == "word") {
+        ithu w = advC()
+        engil (w == "ans") {
+            thirichu ANS
+        }
+        engil (w == "pi") {
+            thirichu 3.14159265358979
+        }
+        engil (w == "veru") {
+            engil (pkV() != "(") {
+                ithu CERR = "veru-inu shesham '(' venam"
+                thirichu 0
+            }
+            advC()
+            ithu v = addC()
+            engil (pkV() == ")") {
+                advC()
+            } illengil {
+                ithu CERR = "')' kanunnilla"
+            }
+            thirichu veru(v)
+        }
+        ithu CERR = "ariyatha vakku: '" + w + "'"
+        thirichu 0
+    }
+    engil (pkT() == "op" && pkV() == "(") {
+        advC()
+        ithu v = addC()
+        engil (pkV() == ")") {
+            advC()
+        } illengil {
+            ithu CERR = "')' kanunnilla"
+        }
+        thirichu v
+    }
+    ithu CERR = "thettaya expression"
+    thirichu 0
+}
+
+cheyyuka powC() {
+    ithu base = primC()
+    engil (CERR == "" && pkT() == "op" && pkV() == "^") {
+        advC()
+        thirichu ipow(base, unaryC())
+    }
+    thirichu base
+}
+
+cheyyuka unaryC() {
+    engil (pkT() == "op" && pkV() == "-") {
+        advC()
+        thirichu 0 - unaryC()
+    }
+    thirichu powC()
+}
+
+cheyyuka mulC() {
+    ithu left = unaryC()
+    vare (CERR == "" && pkT() == "op" && (pkV() == "*" || pkV() == "/" || pkV() == "%")) {
+        ithu op = advC()
+        ithu right = unaryC()
+        engil (CERR != "") {
+            thirichu 0
+        }
+        engil ((op == "/" || op == "%") && right == 0) {
+            ithu CERR = "poojyam kondu harikkaruth"
+            thirichu 0
+        }
+        engil (op == "*") {
+            ithu left = left * right
+        } illengil engil (op == "/") {
+            ithu left = left / right
+        } illengil {
+            ithu left = left % right
+        }
+    }
+    thirichu left
+}
+
+cheyyuka addC() {
+    ithu left = mulC()
+    vare (CERR == "" && pkT() == "op" && (pkV() == "+" || pkV() == "-")) {
+        ithu op = advC()
+        ithu right = mulC()
+        engil (op == "+") {
+            ithu left = left + right
+        } illengil {
+            ithu left = left - right
+        }
+    }
+    thirichu left
+}
+
+cheyyuka evalLine(s) {
+    ithu CERR = ""
+    ithu CPOS = 0
+    lexCalc(s)
+    engil (CERR != "") {
+        thirichu 0
+    }
+    ithu r = addC()
+    engil (CERR == "" && pkT() != "eof") {
+        ithu CERR = "thettaya expression"
+    }
+    thirichu r
+}
+
+// ---------------- GUI wiring ----------------
+cheyyuka refresh() {
+    engil (EXPR == "") {
+        janala_text(DISP, "0")
+    } illengil {
+        janala_text(DISP, EXPR)
+    }
+    thirichu 0
+}
+
+// One handler for every button; the runtime passes the button's label.
+cheyyuka amarthi(lbl) {
+    engil (lbl == "C") {
+        ithu EXPR = ""
+    } illengil engil (lbl == "<") {
+        engil (neelam(EXPR) > 0) {
+            ithu EXPR = kandupidikka(EXPR, 0, neelam(EXPR) - 1)
+        }
+    } illengil engil (lbl == "undo") {
+        engil (neelam(orma ANS) > 1) {
+            madakkuka ANS
+            ithu EXPR = vakku(ANS)
+        } illengil {
+            janala_text(DISP, "onnumilla")
+            thirichu 0
+        }
+    } illengil engil (lbl == "=") {
+        ithu r = evalLine(EXPR)
+        engil (CERR != "") {
+            janala_text(DISP, "Ayyo! " + CERR)
+            ithu EXPR = ""
+            thirichu 0
+        }
+        ithu ANS = r
+        ithu EXPR = vakku(r)
+    } illengil engil (lbl == "veru") {
+        ithu EXPR = EXPR + "veru("
+    } illengil {
+        ithu EXPR = EXPR + lbl
+    }
+    refresh()
+    thirichu 0
+}
+
+// ---------------- build the window ----------------
+ithu CTT = shreni[]
+ithu CTV = shreni[]
+ithu CPOS = 0
+ithu CERR = ""
+ithu ANS = 0
+ithu EXPR = ""
+
+// Design-space layout; the runtime scales it for DPI and live window resizing.
+ithu W = 420
+ithu MARGIN = 14
+ithu GAP = 9
+
+janala("Kanakku Yanthram - Manglish Calculator", W, 520)
+
+ithu DISP = janala_display(MARGIN, MARGIN, W - 2 * MARGIN, 66, "0")
+
+ithu LABELS = shreni[
+    shreni["C", "(", ")", "<", "/"],
+    shreni["7", "8", "9", "^", "*"],
+    shreni["4", "5", "6", "%", "-"],
+    shreni["1", "2", "3", "ans", "+"],
+    shreni["0", ".", "pi", "veru", "="]
+]
+
+ithu BW = (W - 2 * MARGIN - 4 * GAP) / 5
+ithu BH = 60
+ithu TOP = 66 + 2 * MARGIN
+
+ithu row = 0
+vare (row < 5) {
+    ithu col = 0
+    vare (col < 5) {
+        janala_button(MARGIN + col * (BW + GAP), TOP + row * (BH + GAP), BW, BH, LABELS[row][col], "amarthi")
+        ithu col = col + 1
+    }
+    ithu row = row + 1
+}
+
+janala_button(MARGIN, TOP + 5 * (BH + GAP), W - 2 * MARGIN, 48, "undo", "amarthi")
+
+refresh()
+janala_run()
+kanikkuka "Janala adachu. Poyi varaam! (window closed, goodbye)"

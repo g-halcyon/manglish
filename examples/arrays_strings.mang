@@ -1,0 +1,24 @@
+// Arrays and string builtins
+ithu arr = shreni[10, 20, 30]
+koottuka(arr, 40)
+kanikkuka "Array: " + vakku(arr)
+kanikkuka "Neelam (length): " + neelam(arr)
+kanikkuka "Randamathe (second): " + arr[1]
+
+ithu arr[0] = 99
+kanikkuka "Maattiya shesham: " + vakku(arr)
+
+ithu s = "kerala,karnataka,tamilnadu"
+ithu parts = vidarthuka(s, ",")
+kanikkuka "Split: " + vakku(parts)
+kanikkuka "Join: " + cherukka(parts, " | ")
+kanikkuka "Substring: " + kandupidikka(s, 0, 6)
+
+ithu total = 0
+ithu i = 0
+vare (i < neelam(arr)) {
+    ithu total = total + arr[i]
+    ithu i = i + 1
+}
+kanikkuka "Thuka (sum): " + total
+kanikkuka "Tharam (type of s): " + tharam(s)

@@ -1,0 +1,13 @@
+// Fibonacci with recursion
+cheyyuka fibonacci(n) {
+    engil (n < 2) {
+        thirichu n
+    }
+    thirichu fibonacci(n - 1) + fibonacci(n - 2)
+}
+
+ithu i = 0
+vare (i < 10) {
+    kanikkuka "fib(" + i + ") = " + fibonacci(i)
+    ithu i = i + 1
+}

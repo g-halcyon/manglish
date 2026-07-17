@@ -1,0 +1,14 @@
+# build artifacts (all exes are built from source)
+*.exe
+*.obj
+*.pdb
+*.ilk
+
+# self-hosted compiler output
+selfhost/gen.cpp
+selfhost/out.cpp
+
+# scratch files from the test checklist
+a.txt
+b.txt
+*.manifest
