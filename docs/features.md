@@ -21,14 +21,16 @@ madakkuka x                // x is 1 again
 
 The headline feature — see [time-travel.md](time-travel.md).
 
-## Dynamic typing with four types
+## Dynamic typing
 
-Numbers, strings, booleans, arrays — checked at runtime, converted only
-explicitly (`akkam`, `vakku`) except for `+` string concatenation.
+Numbers, strings, booleans, `illa` (null), arrays, maps, functions and
+classes. Values are converted only explicitly (`akkam`, `vakku`), except when
+`+` joins something to a string.
 
 ```mang
 kanikkuka tharam(3.14)         // akkam
-kanikkuka "score: " + 42       // strings concatenate anything
+kanikkuka "score: " + 42
+kanikkuka "score: ${42}"
 ```
 
 ## First-class control flow
@@ -98,15 +100,44 @@ ithu name = parayuka("perenthaanu? ")
 kanikkuka "Namaskaram, " + name
 ```
 
-## Two execution modes
+## Maps, closures and classes
 
-- **Interpreted** (`manglish x.mang`) — full language, instant start.
-- **Compiled to native** (`mangc x.mang x.exe`) — via the self-hosted
-  compiler and MSVC `/O2`; bootstrap subset, native speed.
+```mang
+ithu user = {peru: "Anu", kazhivukal: ["C++", "Manglish"]}
+user.vayassu = 30
+kanikkuka user.kazhivukal.map(cheyyuka(k) { thirichu k.upper() }).join(", ")
+```
+
+Classes have constructors, inheritance and `amma` for the parent's methods.
+See the [language reference](language-reference.md#classes).
+
+## Error handling and modules
+
+```mang
+shramikkuka {
+    ithu config = json.parse(file.read("config.json"))
+} pidikkuka (e) {
+    kanikkuka "config illa: " + e.message
+}
+```
+
+Programs can be split into files with `ulpeduthuka "lib.mang"`.
+
+## Backends included
+
+An HTTP server and client, SQLite, JSON, password hashing, signed tokens and
+background tasks are built in. See the [backend guide](backend-guide.md).
+
+## Ways to run
+
+- `manglish x.mang` runs a program directly.
+- `manglish build x.mang` packs it into one executable, full language included.
+- `mangc x.mang x.exe` compiles a subset to native code with the self-hosted
+  compiler.
 
 ## Self-hosted compiler
 
-The native compiler is written in Manglish — the language compiles itself.
+The native compiler is written in Manglish.
 See [self-hosting.md](self-hosting.md).
 
 ## Friendly errors everywhere

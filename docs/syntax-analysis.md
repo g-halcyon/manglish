@@ -1,7 +1,7 @@
 # Syntax Analysis
 
 The parser turns the token stream into an abstract syntax tree (AST). Both
-parsers — C++ (`class Parser` in `src/manglish.cpp`) and Manglish
+parsers — C++ (`src/parser.cpp`) and Manglish
 (`parseStmt`/`parseExpr` family in `selfhost/compiler.mang`) — are
 **hand-written recursive descent** parsers over the same grammar. The full
 EBNF is in [language-reference.md](language-reference.md#grammar-ebnf).
@@ -10,7 +10,8 @@ EBNF is in [language-reference.md](language-reference.md#grammar-ebnf).
 
 - The grammar is LL(1) almost everywhere — one token of lookahead decides
   every statement form, because each statement begins with a distinct keyword
-  (`ithu`, `kanikkuka`, `engil`, …) and anything else is a bare call.
+  (`ithu`, `kanikkuka`, `engil`, …) and anything else is an expression,
+  which becomes an assignment if `=` or `+=` follows.
 - Hand-written parsers give precise, human error messages
   (`pratheekshichathu '{', kittiyathu 'engil'` — "expected …, got …").
 - The self-hosted compiler must be written in Manglish, which has no parser
@@ -19,64 +20,32 @@ EBNF is in [language-reference.md](language-reference.md#grammar-ebnf).
 
 ## AST shape (C++ implementation)
 
-Two node families, both plain structs with an enum discriminator:
+Two node types, `Expr` and `Stmt`, defined in `src/syntax.h`, are plain structs
+with a `kind`. Points worth knowing:
 
-```
-Expr: Num Str Bool Var Bin Un Call Index ArrayLit Pandu Orma
-Stmt: Assign IndexAssign Print If While Return Break Continue ExprStmt Rewind
-```
-
-- `Expr::Bin` holds the operator text and two children; `Expr::Call` holds a
-  callee name and argument list.
-- `Stmt::If` holds a condition, a `body`, and an `elseBody`; an
-  `illengil engil` chain is represented as an `If` whose `elseBody` contains a
-  single nested `If` — no special else-if node.
+- An `illengil engil` chain is an `If` whose `elseBody` contains a single
+  nested `If`; there is no special else-if node.
 - Every node carries its source line for error reporting.
-- Ownership is `std::unique_ptr` throughout; the tree is immutable after
-  parsing.
+- Nodes are never freed: closures can refer to them until the program ends.
+- Each `Block` records whether it contains a function. The
+  [resolver](semantic-analysis-runtime.md) needs that to decide which blocks
+  need their own variables.
+- Named functions are **hoisted** to the start of their block, which is what
+  makes call-before-definition and mutual recursion work.
 
-A parsed program is:
+## Expression parsing
 
-```cpp
-struct Program {
-    std::unordered_map<std::string, Func> funcs;  // hoisted definitions
-    std::vector<StmtP> main;                      // top-level statements
-};
-```
-
-Function definitions are **hoisted at parse time**: the top-level loop routes
-`cheyyuka …` into `funcs` and everything else into `main`. That is the entire
-mechanism behind call-before-definition and mutual recursion.
-
-## Statement dispatch
-
-`parseStatement()` switches on the current token:
-
-| Leading token | Production |
-|---|---|
-| `ithu` | assignment — with lookahead for `name[expr] =` (element assignment) |
-| `kanikkuka` | print |
-| `engil` | conditional; after the block, an optional `illengil` takes either a block or (if followed by `engil`) one nested statement — that recursion builds else-if chains |
-| `vare` | while loop |
-| `thirichu` | return; the expression is optional and ends at newline, `}`, or EOF |
-| `avasanipikkuka` / `thodaruka` | break / continue |
-| `madakkuka` | rewind — an identifier plus an optional literal count |
-| anything else | bare expression statement (function calls) |
-
-## Expression parsing: precedence climbing
-
-Eight mutually recursive levels, one function per precedence tier:
+One function per precedence level, loosest first:
 
 ```
-parseExpr → parseOr → parseAnd → parseCmp → parseAdd → parseMul
-          → parseUnary → parsePostfix → parsePrimary
+expr (?:) → coalesce (??) → orExpr → andExpr → cmp → add → mul → unary → postfix → primary
 ```
 
-Each binary level loops (`while (atOp("+") || atOp("-")) …`), producing
-left-associative trees. `parsePostfix` wraps any primary in `[index]` nodes,
-so `matrix[i][j]` and `"abc"[0]` parse naturally. `parsePrimary` handles
-literals, `shreni[…]` array literals, parenthesized expressions, identifiers,
-calls, and the time-travel forms.
+Each binary level loops, producing left-associative trees, and allows a line
+break after the operator. `postfix` handles calls, `[index]`, `.member` and
+`?.member` in any combination. If the next line starts with `.`, it continues
+the chain. A `{` where an expression is expected is a map, while blocks only
+appear after statement keywords, so the two never clash.
 
 Two deliberate restrictions keep the grammar unambiguous:
 
@@ -103,7 +72,7 @@ token arrays, **every match must check type and text together.**
 
 ## Error handling
 
-- The C++ parser throws `ManglishError` on the first syntax error (with line
+- The C++ parser throws `ScriptError` on the first syntax error (with line
   number); parsing is all-or-nothing.
 - The self-hosted parser prints the error, increments a global `ERRORS`
   counter, and keeps going; it refuses to write the output file if any errors

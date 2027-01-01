@@ -1,107 +1,67 @@
 # Architecture
 
-Manglish ships **two compilers for one language**:
+Manglish has two implementations:
 
-1. **The C++ implementation** (`src/manglish.cpp`) — a complete lexer, parser,
-   and tree-walking runtime in one C++17 file. This is the reference
-   implementation and supports the full language.
-2. **The self-hosted compiler** (`selfhost/compiler.mang`) — a lexer, parser,
-   and C++ code generator *written in Manglish*, which runs on top of the C++
-   implementation and compiles Manglish source to native code via MSVC.
+1. **The runtime** (`src/`): C++17, no third-party code. It runs the full
+   language and is the reference.
+2. **The self-hosted compiler** (`selfhost/compiler.mang`): written in
+   Manglish, it translates a subset of the language to C++. See
+   [self-hosting.md](self-hosting.md) and [code-generation.md](code-generation.md).
 
-## Pipeline overview
+## From source to running program
 
 ```mermaid
-graph TD
-    subgraph "Interpreted path (full language)"
-        A[program.mang] --> B[Lexer<br/>src/manglish.cpp]
-        B --> C[Parser -> AST]
-        C --> D[Tree-walking runtime<br/>time-travel scopes, builtins]
-        D --> E[Program output]
-    end
-
-    subgraph "Self-hosted native path (bootstrap subset)"
-        A2[program.mang] --> F[compiler.mang<br/>written in Manglish,<br/>runs on manglish.exe]
-        F --> G[Generated C++<br/>selfhost/gen.cpp]
-        G --> H[MSVC cl /O2<br/>+ selfhost/preamble.h]
-        H --> I[Native program.exe]
-    end
+graph LR
+    A[app.mang] --> B[lexer.cpp<br/>tokens]
+    B --> C[parser.cpp<br/>AST]
+    C --> D[resolver.cpp<br/>names become slots]
+    D --> E[interp.cpp<br/>runs the AST]
+    E <--> F[lib_*.cpp<br/>http, db, json, ...]
 ```
 
-## The C++ implementation (`src/manglish.cpp`)
+| File | Job |
+|---|---|
+| `value.h` `value.cpp` | values, strings, hash tables, reference counting, cycle collector |
+| `syntax.h` | tokens and AST |
+| `lexer.cpp` `parser.cpp` | [lexing](lexical-analysis.md) and [parsing](syntax-analysis.md) |
+| `resolver.cpp` | variable slots and history elision ([details](semantic-analysis-runtime.md)) |
+| `interp.h` `interp.cpp` | evaluator, threads and the lock, errors, modules, prompt |
+| `lib_core.cpp` | global functions; string, array and number methods |
+| `lib_data.cpp` | `json` `math` `regex` `crypto` `time` |
+| `lib_system.cpp` | `file` `os` `task` `test` |
+| `lib_http.cpp` `lib_db.cpp` `lib_gui.cpp` | server and client, SQLite, Win32 windows |
+| `main.cpp` | command line, test runner, standalone executables |
 
-One translation unit, organized top-to-bottom in pipeline order:
+## No dependencies to install
 
-| Section | Key types | Job |
+The operating system already provides what a backend needs:
+
+| | Windows | Linux / macOS |
 |---|---|---|
-| Values | `Value`, `Array` | tagged union: number / string / bool / array (arrays are `shared_ptr`, so they behave reference-like) |
-| Errors | `ManglishError` | all errors carry a line number and an `Ayyo!`-prefixed bilingual message |
-| Lexer | `Lexer`, `Token`, `Tok` | text → token stream ([lexical-analysis.md](lexical-analysis.md)) |
-| AST | `Expr`, `Stmt`, `Func`, `Program` | tree built by the parser |
-| Parser | `Parser` | recursive descent ([syntax-analysis.md](syntax-analysis.md)) |
-| Runtime | `Interp`, `Var`, `Scope` | executes the AST directly ([semantic-analysis-runtime.md](semantic-analysis-runtime.md)) |
+| SQLite | `winsqlite3.dll` | `libsqlite3`, loaded at run time |
+| HTTPS client | WinHTTP | `libcurl`, loaded at run time |
 
-Design choices worth knowing:
+Loading at run time means no headers are needed to build, and programs that
+use neither work without them.
 
-- **Tree-walking, not bytecode.** The AST is executed directly. Simple, easy to
-  extend, fast enough for the compiler workload (compiling the test suite takes
-  milliseconds). A bytecode VM is the natural next step if speed matters.
-- **Time travel is the variable model.** A variable is not a slot — it is a
-  history vector (`struct Var { std::vector<Value> hist; }`) whose last element
-  is the current value. `pandu`/`orma`/`madakkuka` are O(1)/O(n)/O(1) reads and
-  truncations of that vector. This is why the feature costs one `push_back` per
-  assignment and nothing else.
-- **Control flow via exceptions.** `thirichu`, `avasanipikkuka`, and
-  `thodaruka` are implemented as C++ exceptions (`ReturnEx`, `BreakEx`,
-  `ContinueEx`) caught at function-call and loop boundaries.
-- **Functions are hoisted.** The parser collects all `cheyyuka` definitions
-  into `Program::funcs` before the top-level statements run, so call-before-
-  definition and mutual recursion work.
+## Concurrency
 
-## The self-hosted compiler (`selfhost/compiler.mang`)
+One interpreter lock protects all Manglish values. It is released only while a
+builtin *blocks*: network, sleep, a child process, waiting for a task or a
+slow password hash. So:
 
-A ~450-line Manglish program with the same three-phase shape:
+- Manglish code is never interrupted between two statements, which makes
+  ordinary code safe without locks.
+- The HTTP server gives each connection a thread. Reading the request and
+  writing the response happen without the lock, so a slow client only holds up
+  itself.
+- CPU-bound Manglish code uses one core.
 
-1. **Lexer** — walks the source string character by character (using string
-   indexing and comparison), producing two parallel global arrays: `TT` (token
-   types) and `TV` (token texts).
-2. **Parser + code generator** — single-pass recursive descent. Expression
-   functions *return C++ code strings*; statement functions *emit* lines into
-   one of two output buffers (`FOUT` for functions, `MOUT` for main-level
-   code). There is no explicit AST — codegen is syntax-directed.
-3. **Assembly** — prototypes (for mutual recursion) + function bodies + a
-   `main()` wrapping the top-level statements, written with `ezhuthuka`.
+In C++ code, `LockReleased` marks a blocking region. Nothing inside it may
+touch a `Value`.
 
-The generated C++ is type-free: every variable is an `MValue` (a small
-number/string tagged union defined in `selfhost/preamble.h`), and every
-operator becomes a runtime call (`m_add`, `m_lt`, …). This keeps the code
-generator simple — it never needs type inference. Details in
-[code-generation.md](code-generation.md).
+## Standalone executables
 
-## The bootstrap chain
-
-```
-C++ compiler (cl)  builds  manglish.exe          (stage 0: host)
-manglish.exe       runs    compiler.mang          (stage 1: compiler in its own language)
-compiler.mang      emits   C++  --cl-->  your.exe (stage 2: native output)
-```
-
-Stage 1 is the self-hosting claim: the compiler that produces native
-executables is written in the language it compiles. Verification of the chain
-is described in [self-hosting.md](self-hosting.md).
-
-## Directory layout
-
-```
-d:\manglish
-├── src\manglish.cpp        C++ implementation (single file)
-├── manglish.exe            built interpreter
-├── build.bat               builds manglish.exe with MSVC
-├── mangc.bat               .mang -> C++ -> .exe pipeline driver
-├── selfhost\
-│   ├── compiler.mang       the Manglish-in-Manglish compiler
-│   ├── preamble.h          runtime for generated C++
-│   └── test_input.mang     bootstrap verification program
-├── examples\               sample programs
-└── docs\                   this documentation
-```
+`manglish build` copies its own executable and appends the sources of the
+program and every module it imports, followed by a size and a marker. At
+startup the runtime looks for that marker in its own file.

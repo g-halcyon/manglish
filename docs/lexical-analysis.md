@@ -1,9 +1,9 @@
 # Lexical Analysis
 
 The lexer turns raw source text into a flat stream of tokens. Manglish has two
-lexers — the C++ one in `src/manglish.cpp` (class `Lexer`) and the Manglish
-one in `selfhost/compiler.mang` (function `lex`). They implement the same
-token language; this page describes both.
+lexers — the C++ one in `src/lexer.cpp` and the Manglish
+one in `selfhost/compiler.mang` (function `lex`). The C++ lexer covers the full
+language, the Manglish one the bootstrap subset.
 
 ## Token categories
 
@@ -11,11 +11,12 @@ The C++ lexer produces these token types (`enum class Tok`):
 
 | Token | Examples | Notes |
 |---|---|---|
-| `Num` | `5`, `3.14` | digits and `.`; value stored as a double alongside the text |
-| `Str` | `"hello\n"` | escapes are *decoded* during lexing |
-| `Ident` | `x`, `total_2` | letters/digits/underscore, not starting with a digit |
+| `Num` | `5`, `3.14`, `1e6`, `0xFF` | value stored as a double alongside the text |
+| `Str` | `"hello\n"`, `` `raw` `` | escapes are *decoded* during lexing |
+| `Template` | `"Hi ${name}"` | a list of text and expression parts; the parser parses each expression |
+| `Ident` | `x`, `total_2` | letters, digits, `_` and any non-ASCII character, so Malayalam script works |
 | `Kw` | `ithu`, `vare`, `pandu` | any identifier found in the keyword set |
-| `Op` | `+`, `==`, `&&`, `=` | one- and two-character operators |
+| `Op` | `+`, `==`, `??`, `...` | one- to three-character operators |
 | `LParen` … `Comma` | `( ) { } [ ] ,` | punctuation, one token type each |
 | `Newline` | end of line | statement separator (see below) |
 | `Eof` | — | always the final token |
@@ -28,14 +29,14 @@ through the AST so runtime errors can say `Ayyo! Line 12: …`.
 The lexer is a single left-to-right pass with maximal munch:
 
 1. Skip spaces, tabs, `\r`.
-2. `//` starts a comment that runs to end of line.
+2. `//` starts a comment that runs to end of line; `/* */` can span lines.
 3. A digit (or `.` followed by a digit) starts a number.
-4. `"` starts a string; escape sequences `\n \t \r \" \\` are translated
+4. `"` starts a string; escape sequences `\n \t \r \" \\ \u{...}` are translated
    immediately, so the parser only ever sees the decoded text. Unknown escapes
    keep the escaped character. An unterminated string is a lexical error.
 5. A letter or `_` starts an identifier; after scanning the whole word, the
    lexer checks the keyword table — keywords are just reserved identifiers.
-6. Two-character operators (`== != <= >= && ||`) are tried **before**
+6. Longer operators (`...`, `==`, `?.`, `+=`, …) are tried **before**
    one-character operators, so `<=` never lexes as `<`, `=`.
 7. Anything else is a lexical error: `ariyatha character (unknown character)`.
 
@@ -46,10 +47,11 @@ implements this with two rules:
 
 - A `Newline` token is emitted at each line break, but **consecutive newlines
   collapse** into one and leading newlines are dropped.
-- The lexer tracks a **bracket depth** counter (incremented at `(` and `[`,
-  decremented at `)` and `]`). While depth > 0, newlines are suppressed —
-  Python-style implicit line joining. This lets call arguments and long
-  expressions span lines without a continuation character.
+- The lexer keeps a **stack of open brackets**. Directly inside `(` or `[`,
+  newlines are suppressed, so arguments and long expressions can span lines.
+  Inside `{` they count again, which is what makes a multi-line function work
+  as an argument: `list.map(cheyyuka(x) { ... })`.
+- `;` produces the same token as a line break.
 
 The parser then treats newlines as soft separators: it skips them freely
 between statements and uses them only to know where a `thirichu` expression

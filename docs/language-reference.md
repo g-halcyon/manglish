@@ -1,69 +1,84 @@
 # Language Reference
 
-Manglish is a dynamically typed, imperative language with Malayalam-derived
-keywords. Blocks are brace-delimited; statements normally end at the end of a
-line. `//` starts a comment. Source files use the `.mang` extension.
+Manglish is a dynamically typed language with Malayalam-derived keywords.
+Blocks use braces; a statement ends at the end of its line or at `;`. Comments
+are `// ...` and `/* ... */`. Source files are UTF-8 and use the `.mang`
+extension. Built-in functions and modules are in the
+[standard library](standard-library.md).
 
 ## Keywords
 
 | Keyword | Malayalam meaning | Role |
 |---|---|---|
-| `ithu` | "this" | starts an assignment statement |
-| `kanikkuka` | "show" | print statement |
-| `engil` | "if" | conditional |
-| `illengil` | "otherwise" | else / else-if |
+| `ithu` | "this" | assign a variable, creating it if needed |
+| `puthiya` | "new" | always create a local variable |
+| `sthiram` | "constant" | create a constant |
+| `kanikkuka` | "show" | print |
+| `engil` / `illengil` | "if" / "otherwise" | if / else |
 | `vare` | "until" | while loop |
-| `cheyyuka` | "do/perform" | function definition |
-| `thirichu` | "return/back" | return statement |
-| `sheri` | "correct" | boolean true literal |
-| `thetu` | "wrong" | boolean false literal |
-| `shreni` | "series" | array literal |
-| `thodaruka` | "continue" | continue statement |
-| `avasanipikkuka` | "to end" | break statement |
-| `pandu` | "in the past" | past value of a variable (expression) |
-| `orma` | "memory" | full history of a variable (expression) |
-| `madakkuka` | "send back" | rewind a variable |
+| `oro` … `ithil` | "each … in this" | for-each loop |
+| `avasanipikkuka` / `thodaruka` | "end" / "continue" | break / continue |
+| `cheyyuka` / `thirichu` | "do" / "return" | function / return |
+| `vargam` | "class" | class |
+| `shramikkuka` / `pidikkuka` / `avasanam` | "try" / "catch" / "finally" | error handling |
+| `eriyuka` | "throw" | raise an error |
+| `ulpeduthuka` | "include" | import a module |
+| `sheri` / `thetu` / `illa` | "correct" / "wrong" / "none" | true / false / null |
+| `shreni` | "series" | array literal (optional) |
+| `pandu` / `orma` / `madakkuka` | "long ago" / "memory" / "send back" | [time travel](time-travel.md) |
 
-Keywords are reserved and cannot be used as identifiers.
+Keywords cannot be variable names, but they can be map keys and member names
+(`row.ithu`). `njan` ("I") and `amma` ("mother") have a meaning only inside
+classes.
 
-## Literals and types
-
-Manglish has four runtime types (see `tharam()` below):
+## Types and literals
 
 | Type | `tharam` name | Literals |
 |---|---|---|
-| number | `akkam` | `5`, `3.14` (64-bit float internally; whole numbers print without a decimal point) |
-| string | `vakku` | `"hello"` with escapes `\n` `\t` `\r` `\"` `\\` |
-| boolean | `sathyam` | `sheri` (true), `thetu` (false) |
-| array | `shreni` | `shreni[1, "two", sheri]`, `shreni[]` |
+| null | `illa` | `illa` |
+| number | `akkam` | `5` `3.14` `1e6` `0xFF` |
+| boolean | `sathyam` | `sheri` `thetu` |
+| string | `vakku` | `"text"`, `` `raw text` `` |
+| array | `shreni` | `[1, "two"]` or `shreni[1, "two"]` |
+| map | `nighandu` | `{peru: "Anu", "full name": "Anu K", [expr]: 1}` |
+| function | `cheyyuka` | `cheyyuka(x) { thirichu x * 2 }` |
+| class | `vargam` | declared with `vargam` |
+| instance | the class name | `Patti("Tommy")` |
 
-Identifiers: letters, digits, `_`; may not start with a digit; case-sensitive.
+`illa`, `thetu`, `0`, `""`, `[]` and `{}` count as false in conditions;
+everything else counts as true.
 
-## Statements
+**Strings.** `"..."` understands `\n \t \r \" \\ \$ \u{0D05}`. Both kinds
+accept `${expression}`, and both may span lines. Backtick strings take
+backslashes literally, which suits regular expressions, HTML and SQL.
 
-### Assignment — `ithu`
+**Maps.** `{peru}` is short for `{peru: peru}`, and `{...other, x: 1}` copies
+another map first. A missing key reads as `illa`.
+
+Arrays, maps and instances are references: passing one to a function lets the
+function change it. Use `copy(x)` for a shallow copy.
+
+## Variables
 
 ```mang
-ithu x = 5
-ithu name = "Manglish"
-ithu arr = shreni[1, 2, 3]
-ithu arr[0] = 99          // element assignment
+ithu x = 5            // updates x where it already exists, else creates it here
+x = 6                 // updates only; an error if x does not exist
+x += 1                // also -= *= /= %=
+puthiya x = 0         // a new local x, even if an outer one exists
+sthiram MAX = 10      // cannot be reassigned
+ithu list[0] = 9      // elements and members; `ithu` is optional here
+user.address.city = "Kochi"
 ```
 
-Assignment targets an existing variable if one is visible (local first, then
-global); otherwise it creates one in the current scope. Every assignment also
-appends to the variable's history — see [time-travel.md](time-travel.md).
+`ithu` inside a function **writes to a global of the same name if there is
+one**. Use `puthiya` for a function's own variables in anything larger than a
+script, so that functions cannot disturb each other.
 
-### Print — `kanikkuka`
+A variable made with `ithu` belongs to the whole function (or file). One made
+with `puthiya` or `sthiram`, a loop variable and a caught error belong to the
+surrounding block.
 
-```mang
-kanikkuka "Namaskaram!"
-kanikkuka "x = " + x        // + stringifies when either side is a string
-```
-
-Prints the value followed by a newline.
-
-### Conditionals — `engil` / `illengil`
+## Control flow
 
 ```mang
 engil (x > 0) {
@@ -73,145 +88,140 @@ engil (x > 0) {
 } illengil {
     kanikkuka "negative"
 }
+
+vare (x < 10) { x += 1 }
+
+oro (item ithil [1, 2, 3]) { kanikkuka item }
+oro (i, item ithil list) { kanikkuka "${i}: ${item}" }   // index and item
+oro (key, value ithil map) { kanikkuka key }             // or just (key ithil map)
+oro (n ithil range(5)) { kanikkuka n }                   // 0 1 2 3 4
 ```
 
-The condition uses truthiness: `0`, `""`, `thetu`, and empty arrays are false;
-everything else is true.
+`oro` over a string visits characters. `avasanipikkuka` leaves the innermost
+loop, `thodaruka` goes on to its next round.
 
-### Loops — `vare`
+## Functions
 
 ```mang
-ithu i = 0
-vare (i < 10) {
-    engil (i == 3) { ithu i = i + 1  thodaruka }   // continue
-    engil (i == 8) { avasanipikkuka }              // break
-    kanikkuka i
-    ithu i = i + 1
+cheyyuka greet(name, greeting = "Namaskaram", ...others) {
+    thirichu "${greeting}, ${name}! (+${others.length})"
+}
+ithu double = cheyyuka(x) { thirichu x * 2 }
+```
+
+Named functions can be called before their definition and can be declared
+inside other functions. Functions remember the variables around them
+(closures), and every loop round has its own loop variable. Calling with the
+wrong number of arguments is an error. Without `thirichu`, the result is `illa`.
+
+## Classes
+
+```mang
+vargam Mrugam {
+    cheyyuka thudakkam(peru) { njan.peru = peru }      // constructor
+    cheyyuka shabdam() { thirichu "..." }
+    cheyyuka show() { thirichu "${njan.peru}: ${njan.shabdam()}" }
+}
+
+vargam Patti : Mrugam {
+    cheyyuka shabdam() { thirichu "Bow" }
+    cheyyuka show() { thirichu amma.show() + "!" }     // parent's version
+}
+
+kanikkuka Patti("Tommy").show()                        // Tommy: Bow!
+```
+
+Fields are created by assigning to `njan`. Reading one that does not exist is
+an error, which catches typing mistakes. `aano(x, Mrugam)` tests the class.
+
+## Errors
+
+```mang
+shramikkuka {
+    eriyuka "text"                       // or: eriyuka {message: "...", code: 42}
+} pidikkuka (e) {
+    kanikkuka e.message
+} avasanam {
+    kanikkuka "always runs"
 }
 ```
 
-### Functions — `cheyyuka` / `thirichu`
+Runtime errors and thrown strings arrive as `{message, line, file, trace}`.
+A thrown map or instance arrives unchanged. An uncaught error is printed with
+its line and call trace, and the program exits with code 1.
+
+## Modules
 
 ```mang
-cheyyuka add(a, b) {
-    thirichu a + b
-}
-
-ithu s = add(3, 4)
-add(1, 2)                 // a bare call is a valid statement
+ithu shapes = ulpeduthuka "lib/shapes.mang"
+kanikkuka shapes.area(2, 3)
 ```
 
-- Functions are defined at the top level and may be called before their
-  definition (they are collected before execution starts).
-- Parameters are passed by value; arrays are reference-like (element mutations
-  are visible to the caller).
-- A function with no `thirichu`, or a bare `thirichu`, returns the number `0`.
-- Recursion is supported (depth-limited to ~4000 frames).
+The path is relative to the importing file and must be a literal string. A
+module runs once, however often it is imported. Everything at its top level is
+exported except names starting with `_`. Exports are copied when the module
+finishes, so share changing state through functions. Circular imports are an
+error.
 
-### Time travel — `pandu` / `orma` / `madakkuka`
+## Time travel
 
-```mang
-ithu x = 1
-ithu x = 2
-ithu x = 3
-kanikkuka pandu x          // 2 (one assignment ago)
-kanikkuka pandu x 2        // 1 (two assignments ago)
-kanikkuka vakku(orma x)    // shreni[1, 2, 3]
-madakkuka x 2              // x is 1 again
-```
+`pandu x`, `pandu x 3`, `orma x`, `madakkuka x 2`: see
+[time-travel.md](time-travel.md).
 
-Full semantics in [time-travel.md](time-travel.md).
+## Operators, tightest first
 
-## Operators (highest precedence first)
-
-| Precedence | Operators | Notes |
-|---|---|---|
-| 1 | `x[i]` indexing | arrays and strings (strings yield 1-char strings) |
-| 2 | unary `-`, `!` | negation, logical not |
-| 3 | `*` `/` `%` | numbers only; division/modulo by zero is an error |
-| 4 | `+` `-` | `+` adds numbers, concatenates if either side is a string, concatenates arrays |
-| 5 | `<` `>` `<=` `>=` | numbers, or string-to-string (lexicographic) |
-| 6 | `==` `!=` | any types; deep comparison for arrays |
-| 7 | `&&` | short-circuit and |
-| 8 | `\|\|` | short-circuit or |
-
-Parentheses group as usual. Inside `(…)` and `[…]`, line breaks are ignored, so
-long expressions can span lines.
-
-## Built-in functions
-
-| Builtin | Meaning | Signature |
-|---|---|---|
-| `parayuka` | input | `parayuka()` or `parayuka(prompt)` — reads a line; returns a number if the input is numeric, else a string |
-| `neelam` | length | `neelam(string_or_array)` |
-| `kandupidikka` | substring | `kandupidikka(s, start, len)` — 0-based |
-| `vidarthuka` | split | `vidarthuka(s, sep)` → array (empty `sep` splits into characters) |
-| `cherukka` | join | `cherukka(arr, sep)` → string |
-| `koottuka` | append | `koottuka(arr, value)` → the same array, mutated |
-| `vayikkuka` | read file | `vayikkuka(path)` → string |
-| `ezhuthuka` | write file | `ezhuthuka(path, value)` |
-| `akkam` | to number | `akkam("42")` → `42` (error if not numeric) |
-| `vakku` | to string | `vakku(anything)` |
-| `tharam` | type name | `tharam(5)` → `"akkam"` |
-
-## GUI builtins (janala = window)
-
-Win32-backed windowing, enough for form/button apps. One window per program.
-Coordinates are pixels inside the client area.
-
-| Builtin | Meaning |
+| Operators | Notes |
 |---|---|
-| `janala(title, w, h)` | create and show the main window |
-| `janala_button(x, y, w, h, label, fnName)` | push button; clicking it calls the named Manglish function with the label as its one argument. Returns a control id |
-| `janala_label(x, y, w, h, text)` | static text; returns a control id |
-| `janala_display(x, y, w, h, text)` | large right-aligned read-only text box (calculator-display style); returns a control id |
-| `janala_input(x, y, w, h, text)` | editable single-line text box; returns a control id |
-| `janala_get(id)` | read a control's current text (use `akkam()` to convert numeric input) |
-| `janala_text(id, text)` | replace a control's text |
-| `janala_run()` | run the event loop; blocks until the window is closed, dispatching clicks to handlers |
-
-The window opens DPI-scaled and fully resizable: control positions are design
-units, and the runtime rescales every control and font live as the window is
-resized or moved across monitors. Handler errors are printed to stderr and do
-not close the window. Set the `MANGLISH_GUI_DEBUG` environment variable to
-trace event dispatch. Demo apps: `apps\calculator_gui.mang` (buttons/display),
-`apps\greeter_gui.mang` (input/labels/counter).
-
-## Predefined globals
-
-| Name | Value |
-|---|---|
-| `ARGS` | array of command-line arguments after the script name |
+| `f(x)` `a[i]` `a.b` `a?.b` `a?.[i]` | `?.` gives `illa` when `a` is `illa`. A line may start with `.` to continue a chain |
+| `-x` `!x` | |
+| `*` `/` `%` | dividing by zero is an error |
+| `+` `-` | `+` also joins strings (converting the other side) and arrays |
+| `<` `>` `<=` `>=` | two numbers or two strings |
+| `==` `!=` | any values; arrays and maps compare by content |
+| `&&` | gives `sheri` or `thetu`; stops early |
+| `\|\|` | gives `sheri` or `thetu`; stops early |
+| `??` | the right side if the left is `illa` |
+| `c ? a : b` | |
 
 ## Grammar (EBNF)
 
 ```ebnf
-program     = { funcdef | statement } ;
-funcdef     = "cheyyuka" IDENT "(" [ IDENT { "," IDENT } ] ")" block ;
+program     = { statement } ;
 block       = "{" { statement } "}" ;
-
-statement   = "ithu" IDENT [ "[" expr "]" ] "=" expr
+statement   = "ithu" IDENT { suffix } assign expr
+            | ( "puthiya" | "sthiram" ) IDENT "=" expr
+            | target assign expr
             | "kanikkuka" expr
-            | "engil" "(" expr ")" block [ "illengil" ( statement | block ) ]
+            | "engil" "(" expr ")" block [ "illengil" ( block | if-statement ) ]
             | "vare" "(" expr ")" block
-            | "thirichu" [ expr ]
-            | "avasanipikkuka"
-            | "thodaruka"
+            | "oro" "(" IDENT [ "," IDENT ] "ithil" expr ")" block
+            | "cheyyuka" IDENT params block
+            | "vargam" IDENT [ ":" expr ] "{" { "cheyyuka" name params block } "}"
+            | "shramikkuka" block [ "pidikkuka" [ "(" IDENT ")" ] block ] [ "avasanam" block ]
+            | "eriyuka" expr | "thirichu" [ expr ]
+            | "avasanipikkuka" | "thodaruka"
             | "madakkuka" IDENT [ NUMBER ]
-            | expr ;                        (* bare call *)
+            | expr ;
+assign      = "=" | "+=" | "-=" | "*=" | "/=" | "%=" ;
+params      = "(" [ param { "," param } ] ")" ;
+param       = IDENT [ "=" expr ] | "..." IDENT ;      (* ... only as the last one *)
 
-expr        = or ;
+expr        = coalesce [ "?" expr ":" expr ] ;
+coalesce    = or { "??" or } ;
 or          = and { "||" and } ;
 and         = cmp { "&&" cmp } ;
 cmp         = add { ( "==" | "!=" | "<" | ">" | "<=" | ">=" ) add } ;
 add         = mul { ( "+" | "-" ) mul } ;
 mul         = unary { ( "*" | "/" | "%" ) unary } ;
-unary       = ( "-" | "!" ) unary | postfix ;
-postfix     = primary { "[" expr "]" } ;
-primary     = NUMBER | STRING | "sheri" | "thetu"
-            | "shreni" "[" [ expr { "," expr } ] "]"
-            | "pandu" IDENT [ NUMBER ]
-            | "orma" IDENT
-            | "(" expr ")"
-            | IDENT [ "(" [ expr { "," expr } ] ")" ] ;
+unary       = ( "-" | "!" ) unary | primary { suffix | call } ;
+suffix      = "[" expr "]" | "." name | "?." name | "?." "[" expr "]" ;
+call        = "(" [ expr { "," expr } ] ")" ;
+primary     = NUMBER | STRING | "sheri" | "thetu" | "illa" | IDENT
+            | [ "shreni" ] "[" [ expr { "," expr } ] "]"
+            | "{" [ entry { "," entry } ] "}"
+            | "cheyyuka" params block
+            | "ulpeduthuka" ( STRING | "(" STRING ")" )
+            | "pandu" IDENT [ NUMBER ] | "orma" IDENT
+            | "(" expr ")" ;
+entry       = ( name | STRING | NUMBER | "[" expr "]" ) ":" expr | IDENT | "..." expr ;
 ```

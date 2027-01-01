@@ -1,119 +1,72 @@
 # Semantic Analysis & Runtime
 
-Manglish is dynamically typed, so there is no separate static semantic-analysis
-pass — semantic rules are enforced **at runtime** by the interpreter
-(`class Interp` in `src/manglish.cpp`). This page describes the execution
-model and every dynamic check.
+Types are checked while the program runs. Before that, one static pass, the
+**resolver**, decides where every variable lives.
 
-## Values
+## Values and memory
 
-```cpp
-struct Value {
-    enum Type { NUM, STR, BOOL, ARR } type;
-    double num; std::string str; bool b;
-    std::shared_ptr<std::vector<Value>> arr;
-};
-```
+A `Value` is 16 bytes: a type tag plus a number, a boolean or a pointer. Heap
+objects are reference counted, so memory is released immediately. Reference
+counting alone cannot free cycles (a closure stored in a variable it
+captures), so a **cycle collector** runs when the number of objects has
+doubled. It subtracts the references that come from other objects; whatever
+has none left from outside is garbage.
 
-- **Numbers** are IEEE doubles. Printing is integer-aware: `5.0` prints as
-  `5`, `3.14` as `3.14`.
-- **Arrays** hold a shared pointer, so copying a `Value` copies a *reference*:
-  passing an array to a function and calling `koottuka` or assigning an
-  element mutates the caller's array. Assigning a whole new array to a
-  variable rebinds it.
-- **Strings and numbers** are value types — copies are independent.
+Strings are changed in place when nobody else holds them, which makes building
+text with `s += x` linear. Maps are insertion-ordered hash tables; those with
+fewer than nine entries are simply scanned.
 
-## Variables are histories
+## The resolver
 
-The core runtime idea (and the implementation of the time-travel feature):
+Each function call has an activation record (`Env`), an array of slots linked
+to the enclosing one. The resolver turns each name into *(hops outward, slot)*.
 
-```cpp
-struct Var { std::vector<Value> hist; };   // hist.back() is the current value
-using Scope = std::unordered_map<std::string, Var>;
-```
+`ithu x` inside a function updates an outer `x` if that exists **at that
+moment** and creates a local one otherwise. That cannot be decided in advance,
+so a reference holds a short list of candidate slots, innermost first, and the
+first one already assigned is used. Usually there is only one.
 
-Every assignment is `hist.push_back(value)`. Reading a variable reads
-`hist.back()`. The time-travel operations are then trivial:
+A block gets its own `Env` only when it declares variables *and* contains a
+function that could capture them. That is what gives each round of an `oro`
+loop its own variable without slowing down other loops.
 
-| Operation | Implementation | Cost |
-|---|---|---|
-| `pandu x k` | `hist[hist.size() - 1 - k]` (error if out of range) | O(1) |
-| `orma x` | copy `hist` into a fresh array | O(n) |
-| `madakkuka x k` | `hist.resize(hist.size() - k)` (error if it would empty) | O(1) |
+### History elision
 
-See [time-travel.md](time-travel.md) for the language-level view.
+Every variable *may* time-travel, but storing every value of every variable
+would make a server grow forever. The resolver marks the variables named in a
+`pandu`, `orma` or `madakkuka`; only those keep history. In the interactive
+prompt all top-level variables do, as the question may still come.
 
-## Scoping and name resolution
+## Execution
 
-Two levels: one **global scope** and one **local scope per active function
-call** (a `std::vector<Scope>` used as a call stack).
+`exec` runs statements and returns how they ended (normally, break, continue
+or return); `eval` computes expressions. C++ exceptions are used only for
+Manglish errors. Recursion is limited by the real stack size, and running out
+is an ordinary error.
 
-Name lookup, in order:
-1. the current function's local scope (if inside a call),
-2. the global scope,
-3. otherwise: `Ayyo! Line N: 'x' enna variable kandilla (undefined variable)`.
+## Errors
 
-Assignment follows the same lookup: it **updates the variable where it finds
-it**, and only creates a new one (in the innermost scope) if the name is
-unbound. Consequences:
+`ScriptError` carries the message, file, line, thrown value and call trace.
+Common checks:
 
-- Functions can read *and write* globals without any `global` declaration —
-  the self-hosted compiler leans on this for its `POS`/`OUT` state.
-- A function parameter always shadows a global of the same name (parameters
-  are seeded into the local scope at call time).
-- There is no block scoping: a variable created inside a loop or `engil` block
-  lives for the rest of the function (or program).
-
-## Execution model
-
-The interpreter walks the AST directly:
-
-- `exec(Stmt&)` — a switch over statement kinds.
-- `eval(Expr&)` — a switch over expression kinds, returning a `Value`.
-
-**Non-local control flow uses C++ exceptions:**
-
-| Manglish | Exception | Caught at |
-|---|---|---|
-| `thirichu v` | `ReturnEx{v}` | the function-call site |
-| `avasanipikkuka` | `BreakEx` | the innermost `vare` loop |
-| `thodaruka` | `ContinueEx` | the innermost `vare` loop |
-
-This gives correct behavior for deeply nested blocks for free — a `thirichu`
-inside three nested `engil` blocks unwinds straight to the call site.
-
-**Function calls**: arguments are evaluated left to right, a fresh local scope
-is pushed with parameters bound (each as a one-entry history), the body runs,
-and the scope is popped. Arity is checked (`'add' inu 2 arguments venam,
-kittiyathu 3`). Call depth is capped at ~4000 frames to turn runaway recursion
-into a clean `Ayyo!` instead of a real stack overflow.
-
-**Builtins** are tried before user functions, so builtin names are effectively
-reserved (a user `cheyyuka neelam(x)` would be unreachable).
-
-## Dynamic semantic checks
-
-All of these raise `ManglishError` with a line number:
-
-| Check | Message flavour |
+| Check | Message |
 |---|---|
 | undefined variable / function | `… kandilla` |
-| wrong operand types (`-` on strings, `<` on mixed types, …) | `… number-il mathram` |
-| division / modulo by zero | `poojyam kondu harikkaruth` |
-| array/string index out of range or non-numeric | `… purathu (index out of range)` |
-| indexing a non-indexable value | `index cheyyaan pattilla` |
-| wrong arity (user functions and builtins) | `… arguments venam` |
-| `pandu` further back than the history | `charithram athra neelamilla` |
-| `madakkuka` that would empty the history | `ithra pinnilekku pokan pattilla` |
-| `akkam` on a non-numeric string | `… number alla` |
-| recursion deeper than ~4000 | `recursion valare aazham` |
+| operand types | `… number-il mathram`, `'+' ivide pattilla` |
+| division by zero | `poojyam kondu harikkaruth` |
+| index out of range | `… index purathu` |
+| member of `illa` | `illa-yil ninnu … edukkaan pattilla` |
+| wrong number of arguments | `… arguments venam` |
+| assigning to a constant | `… sthiram aanu` |
+| too little history | `charithram athra neelamilla` |
+| too deep recursion | `recursion valare aazham` |
 
-## Type coercion rules
+`manglish check file.mang` reports syntax errors and names that are never
+defined, without running the program.
 
-Kept deliberately small:
+## Conversions
 
-- `+` with a string on either side stringifies the other side (`"x = " + 5`).
-- `==` compares numbers with booleans numerically; all other cross-type
-  comparisons are simply `thetu` (never an error).
-- Truthiness: `0`, `""`, `thetu`, `shreni[]` are false; everything else true.
-- **No implicit string→number coercion** — use `akkam()` explicitly.
+- `+` with a string on either side converts the other side.
+- `==` compares a boolean with a number numerically; other values of different
+  types are never equal.
+- Nothing else is converted implicitly. Use `akkam` and `vakku`.

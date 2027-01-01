@@ -80,7 +80,7 @@ vare (x - pandu x > 0.001 || pandu x - x > 0.001) {
 
 ```mang
 ithu layout = mutate(layout)
-engil (cost(layout) > pandu_cost) {
+engil (cost(layout) > cost(pandu layout)) {
     madakkuka layout               // reject the mutation
 }
 ```
@@ -96,20 +96,21 @@ kanikkuka "how did total get here: " + vakku(orma total)
 
 ## How it's implemented
 
-A variable *is* its history: `struct Var { std::vector<Value> hist; }`, where
-`hist.back()` is the current value. Assignment pushes; `pandu` indexes from
-the end; `madakkuka` resizes. Costs: O(1) time per operation; memory grows
-with assignment count (see [optimization.md](optimization.md) for the planned
-history-elision pass that removes this cost for variables that never
-time-travel). Full runtime details in
-[semantic-analysis-runtime.md](semantic-analysis-runtime.md).
+Before the program runs, the resolver finds every variable that is named in a
+`pandu`, `orma` or `madakkuka`. Those variables record each assignment in a
+history array; all others are ordinary slots and cost nothing extra. Details
+are in [semantic-analysis-runtime.md](semantic-analysis-runtime.md).
+
+`pandu` and `madakkuka` take constant time, `orma` copies the history.
 
 ## Current limits
 
-- Not yet available in the self-hosted native compiler — interpreter only.
+- Not available in the self-hosted native compiler.
 - No `pandu` with a computed count; use `orma x` and index it:
   `(orma x)[neelam(orma x) - 1 - k]`.
-- History survives for the lifetime of the scope — there is no forget
-  statement yet (`marakkuka` is on the roadmap).
+- A tracked variable keeps its whole history as long as it exists. In a
+  long-running server, avoid tracking a global that changes on every request;
+  use a `puthiya` variable inside the handler.
+- A module's variables are tracked inside that module only.
 
 Demo program: `examples\timetravel.mang`.

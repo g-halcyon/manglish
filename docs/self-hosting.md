@@ -41,7 +41,7 @@ the repo:
    build with `cl`, run the native exe → capture output.
 3. Diff. Result: **byte-identical output** on both paths.
 
-Re-run the check any time with:
+CI repeats this check on every push. To run it yourself:
 
 ```bat
 manglish selfhost\test_input.mang > a.txt
@@ -50,7 +50,7 @@ fc a.txt b.txt
 ```
 
 This also pins down subtle contracts, e.g. number formatting (`5` not `5.0`)
-is implemented identically in `src/manglish.cpp` and `selfhost/preamble.h`.
+is implemented identically in `src/value.cpp` and `selfhost/preamble.h`.
 
 ## What full self-compilation would take
 
@@ -64,11 +64,8 @@ because `compiler.mang` uses features it doesn't compile:
    to `MValue`).
 2. **File I/O** — `vayikkuka`/`ezhuthuka` in the preamble (straightforward).
 3. **`ARGS`** — pass `argc/argv` into generated `main`.
-4. **Short-circuit `&&`/`||`** — the self-hosted lexer relies on
-   `i < n && SRC[i] == …` guards; generated code must not evaluate the right
-   side when the left fails. Emit `?:` C++ instead of `m_and` calls.
 
-All four are preamble/codegen work — no new parsing. That is the designed next
+All three are preamble/codegen work — no new parsing. That is the designed next
 step for this project.
 
 ## Historical note

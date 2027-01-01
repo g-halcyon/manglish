@@ -1,24 +1,34 @@
 # Manglish 🌴
 
-**A Malayalam-flavoured programming language with time-travelling variables,
-implemented in C++17, with a self-hosted compiler written in Manglish itself.**
+[![CI](https://github.com/g-halcyon/manglish/actions/workflows/ci.yml/badge.svg)](https://github.com/g-halcyon/manglish/actions/workflows/ci.yml)
+
+**A Malayalam-flavoured programming language for real programs: web backends,
+command-line tools and desktop apps. With time-travelling variables.**
 
 ```mang
-cheyyuka fibonacci(n) {
-    engil (n < 2) { thirichu n }
-    thirichu fibonacci(n - 1) + fibonacci(n - 2)
-}
+ithu d = db.open("notes.db")
+d.run("CREATE TABLE IF NOT EXISTS notes (id INTEGER PRIMARY KEY, text TEXT)")
 
-ithu x = fibonacci(10)
-ithu x = x * 2
-kanikkuka "Ippol: " + x            // 110
-kanikkuka "Pandu: " + pandu x      // 55  — every variable remembers its past
+ithu app = http.server()
+
+app.get("/notes", cheyyuka() { thirichu d.query("SELECT * FROM notes") })
+
+app.post("/notes", cheyyuka(req) {
+    ithu r = d.run("INSERT INTO notes (text) VALUES (?)", [vakku(req.json?.text)])
+    thirichu http.response(201, {id: r.lastId})
+})
+
+kanikkuka "http://localhost:8080"
+app.listen(8080)
 ```
 
-Manglish keywords follow Malayalam words — `ithu` ("this") declares, `kanikkuka`
-("show") prints, `engil` ("if") branches, `vare` ("until") loops — so programs
-read naturally to Malayalam speakers. Even the error messages are bilingual:
-`Ayyo! poojyam kondu harikkaruth (division by zero)`.
+That is a complete JSON API with a database. Nothing to install, no packages
+to download: the HTTP server, SQLite, JSON, password hashing, tests and a
+bundler that produces one executable are all part of the language.
+
+Keywords follow Malayalam words: `ithu` ("this") assigns, `kanikkuka` ("show")
+prints, `engil` ("if") branches, `thirichu` ("return") returns. Even the error
+messages are bilingual: `Ayyo! Line 3: poojyam kondu harikkaruth (division by zero)`.
 
 ## ✨ What makes it different
 
@@ -33,70 +43,90 @@ remembers its entire assignment history, with first-class syntax to use it:
 
 Deltas without temp variables, undo logic for free, debugging by printing a
 variable's whole life. No mainstream language has this as a built-in.
+Only variables that use it store their past, so everything else costs nothing.
 [Read more →](docs/time-travel.md)
 
-**Self-hosted.** The compiler that produces native Windows executables is
-written in Manglish ([selfhost/compiler.mang](selfhost/compiler.mang)) and
-verified to produce byte-identical output to the C++ reference interpreter.
+**Self-hosted.** There is also a compiler written in Manglish itself
+([selfhost/compiler.mang](selfhost/compiler.mang)). It translates a subset of
+the language to C++, and CI checks that its output matches the interpreter's.
 [How the bootstrap works →](docs/self-hosting.md)
 
-**Real apps, including GUI.** The `janala_*` builtins give any Manglish program
-windows, buttons, and text inputs — see the bundled
-[GUI calculator](apps/calculator_gui.mang) and [greeter app](apps/greeter_gui.mang).
+## 🧰 What you can build
+
+| | |
+|---|---|
+| **Backends** | routing, JSON, cookies, uploads, static files, CORS, signed sessions, SQLite with transactions. Start with the [backend guide](docs/backend-guide.md) |
+| **Tools** | files, processes, HTTP client, regular expressions, background tasks. `manglish build` turns a program into one executable |
+| **Desktop apps** | `janala_*` windows, buttons and text boxes (Windows), as in the [GUI calculator](apps/calculator_gui.mang) |
+
+A full example is the [todo server](apps/todo_server/main.mang): accounts,
+sessions, a database, a web page and end-to-end tests, all in Manglish.
+
+```mang
+vargam Mrugam {
+    cheyyuka thudakkam(peru) { njan.peru = peru }
+    cheyyuka show() { thirichu "${njan.peru}: ${njan.shabdam()}" }
+}
+vargam Patti : Mrugam { cheyyuka shabdam() { thirichu "Bow!" } }
+
+oro (m ithil [Patti("Tommy"), Patti("Kuttan")]) { kanikkuka m.show() }
+
+shramikkuka { eriyuka "pani kitti" } pidikkuka (e) { kanikkuka "Pidichu: " + e.message }
+```
 
 ## 🚀 Quick start
 
-Requirements: Windows, [Visual Studio 2022 Build Tools](https://visualstudio.microsoft.com/downloads/)
-(C++ workload).
+**Windows** needs the [Visual Studio Build Tools](https://visualstudio.microsoft.com/downloads/)
+(C++ workload):
 
 ```bat
 git clone https://github.com/g-halcyon/manglish.git
 cd manglish
-build.bat                                :: build the interpreter (manglish.exe)
-
-manglish examples\hello.mang             :: run a program
-manglish examples\timetravel.mang        :: see time travel
-manglish apps\calculator_gui.mang        :: a GUI app written in Manglish
-mangc examples\hello.mang hello.exe      :: compile to native via the SELF-HOSTED compiler
+build.bat
+manglish examples\hello.mang
 ```
 
-New to the language? Start with the
-[getting-started guide](docs/getting-started.md) and the
-[language reference](docs/language-reference.md).
+**Linux and macOS** need a C++17 compiler:
 
-## 📁 Project layout
+```sh
+git clone https://github.com/g-halcyon/manglish.git
+cd manglish
+./build.sh
+./manglish examples/hello.mang
+```
 
-| Path | What it is |
-|---|---|
-| [`src/manglish.cpp`](src/manglish.cpp) | The whole C++ implementation: lexer → parser → runtime (incl. GUI builtins) |
-| [`selfhost/compiler.mang`](selfhost/compiler.mang) | The Manglish compiler **written in Manglish** — emits C++ |
-| [`selfhost/preamble.h`](selfhost/preamble.h) | Tiny runtime the generated C++ links against |
-| [`apps/`](apps/) | Real programs: CLI calculator, GUI calculator, greeter |
-| [`examples/`](examples/) | Small sample programs |
-| [`docs/`](docs/README.md) | Full documentation: every compiler phase, architecture, reference |
-| `build.bat` / `mangc.bat` | Build the toolchain / compile `.mang` → native `.exe` |
+Then try:
+
+```sh
+manglish                                  # interactive prompt
+manglish examples/timetravel.mang         # time travel
+manglish apps/todo_server/main.mang       # the todo server, on localhost:8080
+manglish test .                           # run all tests
+manglish build app.mang -o app            # make a standalone executable
+```
 
 ## 📚 Documentation
 
-Everything lives in [docs/](docs/README.md): compiler internals
-([lexing](docs/lexical-analysis.md), [parsing](docs/syntax-analysis.md),
-[runtime](docs/semantic-analysis-runtime.md), [code generation](docs/code-generation.md),
-[optimization](docs/optimization.md)), [architecture](docs/architecture.md),
-[features](docs/features.md), and the [language reference](docs/language-reference.md).
+| | |
+|---|---|
+| [Getting started](docs/getting-started.md) | build it and write a first program |
+| [Language reference](docs/language-reference.md) | every keyword, operator and rule |
+| [Standard library](docs/standard-library.md) | every function and module |
+| [Backend guide](docs/backend-guide.md) | from a first route to deployment |
+| [Time travel](docs/time-travel.md) | the feature no other language has |
+| [Internals](docs/architecture.md) | how the runtime works |
+| [Changelog](CHANGELOG.md) | what is new in 3.0, and what may affect older programs |
+
+## ⚠️ Know the limits
+
+Manglish is young. The server has no HTTPS of its own (put it behind a proxy),
+no WebSockets, and no database driver besides SQLite. Manglish code runs on one
+core at a time, GUI windows are Windows-only, and there is no package manager.
 
 ## 🤝 Contributing
 
-Manglish is an open-source project and contributions are very welcome — from
-fixing a typo in the docs to writing compiler passes. See
-[CONTRIBUTING.md](CONTRIBUTING.md) for the build/test workflow and a list of
-good first issues, including:
-
-- **Extend the self-hosted compiler** (arrays, file I/O, short-circuit `&&`/`||`)
-  until `compiler.mang` can compile itself — the classic bootstrap milestone
-- **History elision** — a static pass that removes time-travel memory cost for
-  variables that never use it
-- New GUI builtins (`janala_canvas`, checkboxes, dropdowns)
-- More example programs and Malayalam-first documentation
+Contributions of every size are welcome, from fixing a typo to writing a
+library. See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## 📄 License
 

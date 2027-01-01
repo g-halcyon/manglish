@@ -5,66 +5,54 @@ typo fixes, docs, example programs, new builtins, or compiler passes.
 
 ## Getting set up
 
-1. Windows + [VS 2022 Build Tools](https://visualstudio.microsoft.com/downloads/)
-   (C++ workload). If yours is not at the default path, edit the `VCVARS` line
-   in `build.bat` and `mangc.bat`.
-2. `build.bat` — builds `manglish.exe` from `src/manglish.cpp` (single file,
-   no dependencies).
-3. Sanity check: `manglish examples\timetravel.mang`
+Build with `build.bat` (Windows, Visual Studio Build Tools) or `./build.sh`
+(Linux and macOS, any C++17 compiler). There are no other dependencies.
 
 ## Testing your changes
 
-There is no formal test harness yet (contributing one is very welcome!). The
-current checklist before opening a PR:
+```sh
+manglish test .
+```
+
+This runs the language, library, HTTP, example and todo-server tests. They are
+written in Manglish; add yours next to them in `tests/`. On Windows, also check
+the self-hosted compiler:
 
 ```bat
-manglish examples\hello.mang
-manglish examples\fibonacci.mang
-manglish examples\timetravel.mang
-manglish examples\arrays_strings.mang
-
-:: the bootstrap check — interpreter and self-hosted-compiled output must match
 manglish selfhost\test_input.mang > a.txt
 mangc selfhost\test_input.mang t.exe && t.exe > b.txt
 fc a.txt b.txt
 ```
 
-If you touch the GUI builtins, also run `apps\calculator_gui.mang` and
-`apps\greeter_gui.mang` and click around.
+CI does all of this on Windows, Linux and macOS, plus a run with the address
+and undefined-behaviour sanitizers. If you touch the GUI builtins, run
+`apps\calculator_gui.mang` and `apps\greeter_gui.mang` and click around, since
+CI cannot.
 
 ## Where things live
 
-- `src/manglish.cpp` — lexer, parser, runtime, builtins (in pipeline order;
-  see [docs/architecture.md](docs/architecture.md))
-- `selfhost/compiler.mang` — the Manglish-in-Manglish compiler
-- `docs/` — one document per compiler phase; please update the relevant one
-  when behaviour changes
+[docs/architecture.md](docs/architecture.md) has the source map. Please update
+the matching page in `docs/` when behaviour changes.
 
 ## Good first contributions
 
-Ordered roughly by impact (details in [docs/optimization.md](docs/optimization.md)
-and [docs/self-hosting.md](docs/self-hosting.md)):
-
-1. **A real test harness** — a script that runs every example and diffs
-   expected output.
-2. **Self-hosted compiler gaps** — arrays, file I/O, `ARGS`, and short-circuit
-   `&&`/`||` in generated C++. Finishing these unlocks the fixed-point
-   milestone: `compiler.mang` compiling itself.
-3. **History elision pass** — skip history tracking for variables that never
-   use `pandu`/`orma`/`madakkuka`.
-4. **New builtins** — `marakkuka x` (forget history), `janala_canvas`
-   (drawing), checkboxes/dropdowns, math functions.
-5. **Constant folding** in the parser.
-6. **Docs & examples** — especially Malayalam-first tutorials.
+1. **Self-hosted compiler gaps**: arrays, file I/O and `ARGS`. Finishing them
+   lets `compiler.mang` compile itself.
+2. **`marakkuka x`**: forget a variable's history.
+3. **Library**: WebSockets, streaming responses, a PostgreSQL client, CSV.
+4. **GUI**: `janala_canvas`, checkboxes, dropdowns, a Linux/macOS backend.
+5. **Editor support**: syntax highlighting for VS Code.
+6. **Docs and examples**, especially Malayalam-first tutorials.
 
 ## Conventions
 
-- Language keywords and builtin names are Malayalam (romanized); error
-  messages are bilingual: `Ayyo! <Malayalam> (<English>)`.
-- The C++ stays single-file and dependency-free until there's a strong reason
-  not to.
-- New language features need: implementation, an example program, and a
-  section in the appropriate `docs/` page.
+- Keywords and the original builtins are romanized Malayalam. Library modules
+  use short English technical terms (`json.parse`, `http.get`).
+- Error messages are bilingual: `<Malayalam> (<English>)`. The `Ayyo!` and the
+  line number are added automatically.
+- No third-party code. Use what the operating system provides.
+- In C++, never touch a `Value` inside a `LockReleased` region.
+- New language features need an implementation, a test and documentation.
 
 ## Reporting bugs
 

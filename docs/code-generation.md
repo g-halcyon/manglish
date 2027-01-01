@@ -14,14 +14,14 @@ beyond a declared-variables list**. Two ideas make that possible:
 
 Manglish is dynamically typed; C++ is not. Rather than inferring types, the
 generated code gives every variable and every expression the same type —
-`MValue`, a small tagged union (number/string) defined in
+`MValue`, a small tagged union (number/string/`illa`) defined in
 `selfhost/preamble.h`. Every operator becomes a call into that runtime:
 
 | Manglish | Generated C++ |
 |---|---|
 | `a + b` | `m_add(v_a, v_b)` (adds numbers, concatenates if either is a string) |
 | `a < b` | `m_lt(v_a, v_b)` |
-| `a && b` | `m_and(v_a, v_b)` |
+| `a && b` | `MValue(m_truthy(v_a) && m_truthy(v_b) ? 1 : 0)` |
 | `!a`, `-a` | `m_not(v_a)`, `m_neg(v_a)` |
 | condition | `m_truthy(expr)` |
 | `kanikkuka e` | `m_print(e);` |
@@ -70,7 +70,7 @@ int main() {
 
 Every function body ends with an implicit `return MValue();` so C++ never
 falls off a value-returning function, mirroring the interpreter's
-"no thirichu returns 0" rule.
+"no thirichu returns `illa`" rule.
 
 String literals pass through **in raw escaped form**: the lexer keeps
 `\n`/`\"` as-is and codegen wraps the text in quotes — valid because Manglish
@@ -91,10 +91,12 @@ itself (minus what it uses only at the top level):
 | `cheyyuka` / `thirichu`, recursion | |
 | `neelam`, `vakku`, `akkam`, `kandupidikka`, `parayuka` | |
 
-Known semantic difference: generated `m_and`/`m_or` evaluate **both** operands
-(no short-circuiting), because arguments are evaluated before the call. Guard
-patterns like `i < n && s[i] == "x"` are interpreter-only for now; the fix —
-emitting C++ `?:` expressions instead of calls — is a good first contribution.
+`&&` and `||` become C++ `&&` and `||` on `m_truthy(...)`, so the right side is
+skipped when the left side decides, as in the interpreter. Booleans are plain
+1 and 0 in compiled programs and print that way.
+
+To turn a program that uses the full language into an executable, use
+`manglish build` instead.
 
 Compile errors are reported with `pratheekshichathu … kittiyathu …`
 ("expected … got …"), counted in `ERRORS`, and any error suppresses output.
