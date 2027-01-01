@@ -1,0 +1,21 @@
+// ============================================================================
+// Chat: a public chat with rooms, for more than 10,000 people at once.
+// Server and page are both written in Manglish.
+//
+// Run:    manglish apps/chat/main.mang        then open http://localhost:8080
+// Test:   manglish test apps/chat
+// Load:   manglish apps/chat/load.mang   (while the server is running)
+// Build:  manglish build apps/chat/main.mang -o chat
+//
+// Settings (environment variables):
+//   PORT     port to listen on                                     (8080)
+//   HOST     use 0.0.0.0 to accept outside traffic                 (127.0.0.1)
+//   ORIGIN   another site whose page may use this server, such as
+//            https://your-name.github.io
+// ============================================================================
+ithu chat = ulpeduthuka "app.mang"
+
+ithu port = akkam(os.env("PORT", "8080"))
+ithu app = chat.create(os.env("ORIGIN")).app
+kanikkuka "Chat thayyar: http://localhost:${port}"
+app.listen(port, os.env("HOST", "127.0.0.1"))

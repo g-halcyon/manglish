@@ -1,0 +1,74 @@
+# Proves that the chat holds 10,000 people, then publishes its page on GitHub Pages
+# together with the result.
+#
+# GitHub Pages only serves files. Where the chat server runs is set in the
+# repository variable CHAT_SERVER (such as wss://chat.example.com).
+name: Chat
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: chat
+  cancel-in-progress: false
+
+jobs:
+  load:
+    name: 10,000 people
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: ./build.sh
+      - name: Load test
+        run: |
+          ulimit -n "$(ulimit -Hn)"
+          ./manglish apps/chat/main.mang > server.log 2>&1 &
+          server=$!
+          curl -sf --retry 20 --retry-connrefused --retry-delay 1 http://127.0.0.1:8080/health
+          echo
+          RESULT=result.json ./manglish apps/chat/load.mang 10000 5 20 20 | tee load.txt
+          memory=$(awk '/VmHWM/ {print int($2 / 1024)}' /proc/$server/status)
+          { echo '### 10,000 people in the chat'; echo '```'; cat load.txt; echo "Server memory:       $memory MB at most"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          cat server.log
+        shell: bash -eo pipefail {0}
+      - name: Page
+        env:
+          SERVER: ${{ vars.CHAT_SERVER }}
+          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          mkdir site
+          ./manglish web apps/chat/client.mang -o site/index.html
+          ./manglish web apps/graph_calculator/client.mang -o site/calculator.html
+          jq --arg run "$RUN" '{server: (env.SERVER | if . == "" then null else . end), test: (. + {url: $run})}' result.json > site/status.json
+          cat site/status.json
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+
+  publish:
+    needs: load
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - id: deploy
+        uses: actions/deploy-pages@v4
+
+  image:
+    name: Docker image
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -f apps/chat/Dockerfile -t manglish-chat .
+      - run: |
+          docker run -d --name chat -p 8080:8080 manglish-chat
+          curl -sf --retry 20 --retry-all-errors --retry-delay 1 http://127.0.0.1:8080/health

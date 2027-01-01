@@ -1,0 +1,8 @@
+{
+  "name": "Manglish",
+  "image": "mcr.microsoft.com/devcontainers/cpp:ubuntu",
+  "postCreateCommand": "./build.sh",
+  "postStartCommand": "nohup ./manglish apps/chat/main.mang > chat.log 2>&1 &",
+  "forwardPorts": [8080],
+  "portsAttributes": { "8080": { "label": "Chat", "onAutoForward": "openBrowser" } }
+}

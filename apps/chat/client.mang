@@ -1,0 +1,179 @@
+// The page of the chat. It runs in the browser and talks to app.mang.
+
+ithu server = ""            // another server's address; empty: the one this page came from; illa: none, a preview
+ithu proof = illa           // result of the last public load test, if there is one
+ithu rooms = []
+ithu room = storage.get("room", "lobby")
+ithu name = storage.get("name", "")
+ithu messages = []
+ithu online = 0
+ithu notice = ""
+ithu state = "start"        // start, connecting, open, waiting, off, preview
+ithu own = {}               // in a preview: what the visitor wrote, by room
+ithu ws = illa
+ithu visit = 0              // counts connections, so an old one cannot disturb a new one
+ithu tries = 0
+
+sthiram KEEP = 200          // messages kept on the page
+
+cheyyuka receive(text) {
+    puthiya m = json.parse(text)
+    engil (m.type == "hello") {
+        rooms = m.rooms
+        messages = m.history
+        online = m.online
+    } illengil engil (m.type == "say") {
+        messages.push(m)
+        engil (messages.length > KEEP) { messages = messages.slice(-KEEP) }
+    } illengil engil (m.type == "online") { online = m.online }
+    illengil engil (m.type == "error") { notice = m.error }
+}
+
+// Keeps a connection until the visitor leaves the room. After a failure everybody
+// comes back at a slightly different time, or a restarted server would drown.
+cheyyuka join() {
+    visit += 1
+    puthiya mine = visit
+    engil (ws) { ws.close(); ws = illa }
+    tries = 0
+    notice = ""
+    engil (server == illa) {
+        state = "preview"
+        rooms = ["lobby", "malayalam", "code", "cinema", "music"]
+        messages = own[room] ?? []
+        thirichu illa
+    }
+    state = "connecting"
+    vare (mine == visit) {
+        puthiya ended = thetu
+        shramikkuka {
+            puthiya s = http.socket("${server}/chat?room=${http.encode(room)}&name=${http.encode(name)}")
+            engil (mine != visit) { s.close(); thirichu illa }
+            ws = s
+            s.onMessage(cheyyuka(text) { engil (mine == visit) { receive(text) } })
+            s.onClose(cheyyuka() { ended = sheri })
+            state = "open"
+            notice = ""
+            tries = 0
+            vare (!ended) { task.sleep(200) }
+        } pidikkuka (e) { }
+        engil (mine != visit) { thirichu illa }
+        ws = illa
+        tries += 1
+        state = tries > 3 ? "off" : "waiting"
+        task.sleep(math.min(30000, 1000 * math.pow(2, tries)) * (0.5 + math.random()))
+    }
+}
+
+cheyyuka enter(e) {
+    name = e.data.name.trim()
+    engil (name) { storage.set("name", name); task.run(join) }
+}
+cheyyuka move(to) {
+    room = to
+    storage.set("room", room)
+    messages = []
+    task.run(join)
+}
+cheyyuka say(e) {
+    puthiya text = e.data.text.trim()
+    engil (!text) { thirichu illa }
+    notice = ""
+    engil (state == "preview") {
+        messages.push({id: time.now() + math.random(), name, text, at: time.now()})
+        own[room] = messages
+        e.target.call("reset")
+        thirichu illa
+    }
+    engil (ws && ws.send({say: text})) { e.target.call("reset") } illengil { notice = "Not connected yet. Your message is still in the box." }
+}
+
+cheyyuka hue(who) { thirichu who.split("").map(cheyyuka(c) { thirichu c.code(0) }).sum() * 47 % 360 }
+cheyyuka big(n) { thirichu regex.replace(`(\d)(?=(\d{3})+$)`, vakku(n), "$1,") }
+
+cheyyuka entry() {
+    thirichu html.form({class: "card", key: "entry", onSubmit: enter},
+        html.h1("Samsaram"),
+        html.p("A public chat. No account, just a name."),
+        html.input({name: "name", value: name, onInput: cheyyuka(e) { name = e.value }, placeholder: "Your name", "aria-label": "Your name", maxlength: 24, required: sheri, autocomplete: "nickname"}),
+        html.button("Start chatting"),
+        server == illa
+            ? html.small("This is a preview of the page. No chat server is connected, so what you write stays in your browser. ",
+                html.a({href: "https://github.com/g-halcyon/manglish/tree/main/apps/chat"}, "Run the real one"), ".")
+            : html.small("Everybody can read what you write. Messages are not stored permanently."))
+}
+cheyyuka line(m) {
+    thirichu html.li({key: m.id, class: m.name == name ? "mine" : ""},
+        html.b({style: "--hue: ${hue(m.name)}"}, m.name),
+        html.time(time.format(m.at, "HH:mm")),
+        html.p(m.text))
+}
+cheyyuka status() {
+    engil (state == "open") { thirichu "${big(online)} online" }
+    engil (state == "off") { thirichu "The server cannot be reached. Trying again..." }
+    engil (state == "preview") { thirichu "Preview: no server, only you see this" }
+    thirichu "Connecting..."
+}
+cheyyuka chat() {
+    thirichu html.section({class: "chat", key: "chat"},
+        html.header(
+            html.h1("Samsaram"),
+            html.span({class: "status " + state, role: "status"}, status()),
+            html.button({class: "plain", onClick: cheyyuka() { state = "start"; visit += 1; engil (ws) { ws.close(); ws = illa } }}, "Leave")),
+        html.nav({"aria-label": "Rooms"}, rooms.map(cheyyuka(r) {
+            thirichu html.button({key: r, "aria-pressed": r == room ? "true" : "false", onClick: cheyyuka() { engil (r != room) { move(r) } }}, "#" + r)
+        })),
+        html.div({class: "scroll", tabindex: 0, "aria-label": "Messages"},
+            html.ol({role: "log"}, messages ? messages.map(line) : html.li({class: "empty"}, state == "open" || state == "preview" ? "Nobody has said anything yet. Be the first!" : ""))),
+        html.p({class: "notice", role: "alert"}, notice),
+        html.form({class: "say", onSubmit: say},
+            html.input({name: "text", placeholder: "Message #" + room, "aria-label": "Message", maxlength: 500, autocomplete: "off", required: sheri}),
+            html.button("Send")))
+}
+cheyyuka footer() {
+    thirichu html.footer(
+        "Written in ", html.a({href: "https://github.com/g-halcyon/manglish"}, "Manglish"), ", server and page.",
+        proof ? [" ", html.a({href: proof.url}, "Load test: ${big(proof.users)} people connected"), ", 99% of messages arrived within ${proof.p99} ms."] : illa)
+}
+
+page.title("Samsaram - a chat in Manglish")
+page.css(`
+:root { --bg: #f3efe6; --card: #fffdf7; --ink: #22302a; --soft: #66736b; --line: #ddd5c4; --accent: #1c6b4b; --on: #fff; --bad: #a33327; --light: 36%; color-scheme: light; }
+@media (prefers-color-scheme: dark) { :root { --bg: #131815; --card: #1c2320; --ink: #e9ede7; --soft: #9aa69f; --line: #323b36; --accent: #64c596; --on: #10201a; --bad: #ef8a7d; --light: 72%; color-scheme: dark; } }
+* { box-sizing: border-box; margin: 0; }
+body { height: 100dvh; display: flex; flex-direction: column; background: var(--bg); color: var(--ink); font: 16px/1.45 system-ui, sans-serif; }
+h1 { font-size: 22px; }
+input { min-width: 0; flex: 1; padding: 11px 13px; font: inherit; color: inherit; background: var(--card); border: 1px solid var(--line); border-radius: 10px; }
+button { padding: 10px 16px; font: inherit; border: 1px solid var(--accent); border-radius: 10px; background: var(--accent); color: var(--on); cursor: pointer; white-space: nowrap; }
+button.plain { background: none; border-color: transparent; color: var(--soft); }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.card { width: min(380px, calc(100% - 32px)); margin: auto; display: grid; gap: 12px; }
+.card h1 { font-size: 34px; }
+small { color: var(--soft); }
+.chat { flex: 1; min-height: 0; width: min(760px, 100%); margin: auto; display: flex; flex-direction: column; padding: 12px 16px 0; }
+header { display: flex; align-items: center; gap: 12px; }
+.status { flex: 1; color: var(--soft); font-variant-numeric: tabular-nums; }
+.status.open::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 6px; border-radius: 50%; background: var(--accent); }
+nav { display: flex; gap: 6px; overflow-x: auto; padding: 10px 2px; }
+nav button { padding: 5px 12px; background: none; border-color: var(--line); color: var(--ink); }
+nav button[aria-pressed=true] { background: var(--accent); border-color: var(--accent); color: var(--on); }
+.scroll { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column-reverse; background: var(--card); border: 1px solid var(--line); border-radius: 12px; }
+ol { list-style: none; padding: 8px 16px; margin-bottom: auto; }
+li { display: grid; grid-template-columns: 1fr auto; gap: 0 12px; padding: 7px 0; }
+li b { color: hsl(var(--hue) 55% var(--light)); overflow-wrap: anywhere; }
+li time { color: var(--soft); font-size: 13px; }
+li p { grid-column: 1 / -1; overflow-wrap: anywhere; }
+li.mine b::after { content: " (you)"; font-weight: 400; color: var(--soft); }
+.empty { color: var(--soft); }
+.notice { min-height: 24px; color: var(--bad); font-size: 14px; }
+.say { display: flex; gap: 8px; }
+footer { padding: 10px 16px; text-align: center; color: var(--soft); font-size: 13px; }
+a { color: inherit; }
+`)
+page.show(cheyyuka() { thirichu [state == "start" ? entry() : chat(), footer()] })
+
+shramikkuka {
+    ithu about = http.get("status.json").json
+    engil (about) { server = about.server }
+    proof = about?.test
+} pidikkuka (e) { }

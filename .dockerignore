@@ -1,0 +1,6 @@
+.git
+build
+manglish
+*.exe
+*.db
+*.tmp

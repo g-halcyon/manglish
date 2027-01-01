@@ -1,0 +1,56 @@
+ithu chat = ulpeduthuka("app.mang").create()
+ithu port = chat.app.start(0)
+ithu base = "ws://127.0.0.1:${port}/chat"
+
+cheyyuka join(query) {
+    puthiya got = []
+    puthiya ws = http.socket(base + query)
+    ws.onMessage(cheyyuka(text) { got.push(json.parse(text)) })
+    thirichu {ws, got}
+}
+cheyyuka until(f) {
+    oro (i ithil range(2000)) { engil (f()) { thirichu sheri }; task.sleep(5) }
+    eriyuka "samayam kazhinju (timed out)"
+}
+cheyyuka says(p) { thirichu p.got.filter(cheyyuka(m) { thirichu m.type == "say" }) }
+
+test.run("people in a room hear each other, others do not", cheyyuka() {
+    puthiya a = join("?name=Anu")
+    puthiya b = join("?name=Binu&room=lobby")
+    puthiya c = join("?name=Chinnu&room=music")
+    a.ws.send({say: "  Namaskaram\nശരി <b>  "})
+    until(cheyyuka() { thirichu says(a) && says(b) })
+    test.equal([says(b)[0].name, says(b)[0].text], ["Anu", "Namaskaram ശരി <b>"])
+    until(cheyyuka() { thirichu b.got.some(cheyyuka(m) { thirichu m.type == "online" && m.online == 2 }) })
+    test.equal(says(c), [])
+    puthiya d = join("?name=Deepu")                // a newcomer sees what was said
+    until(cheyyuka() { thirichu d.got })
+    test.equal([d.got[0].type, d.got[0].history[0].text], ["hello", "Namaskaram ശരി <b>"])
+    test.equal(http.get("http://127.0.0.1:${port}/health").json, {online: 4, messages: 1})
+    oro (p ithil [a, b, c, d]) { p.ws.close() }
+})
+
+test.run("bad input is refused", cheyyuka() {
+    test.throws(cheyyuka() { http.socket(base + "?name=") }, "400")
+    test.throws(cheyyuka() { http.socket(base + "?name=" + "x".repeat(25)) }, "400")
+    test.throws(cheyyuka() { http.socket(base + "?name=Anu&room=nope") }, "404")
+    puthiya a = join("?name=Anu&room=code")
+    oro (bad ithil ["not json", "[1]", `{"say": 5}`, `{"say": "  "}`, json.stringify({say: "x".repeat(501)})]) { a.ws.send(bad) }
+    until(cheyyuka() { thirichu a.got.length == 6 })
+    test.equal(a.got.slice(1).map(cheyyuka(m) { thirichu m.type }), ["error", "error", "error", "error", "error"])
+    a.ws.close()
+})
+
+test.run("nobody can flood a room", cheyyuka() {
+    puthiya a = join("?name=Anu&room=cinema")
+    oro (i ithil range(20)) { a.ws.send({say: "spam ${i}"}) }
+    until(cheyyuka() { thirichu a.got.filter(cheyyuka(m) { thirichu m.type == "error" || m.type == "say" }).length == 20 })
+    test.ok(says(a).length >= 5 && says(a).length <= 7)
+    a.ws.close()
+})
+
+test.run("the page", cheyyuka() {
+    puthiya r = http.get("http://127.0.0.1:${port}/")
+    test.equal([r.status, r.body.contains("Samsaram")], [200, sheri])
+})
+chat.stop()

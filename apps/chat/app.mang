@@ -1,0 +1,69 @@
+// The chat server: builds it, but does not start it (see main.mang).
+//
+// The page connects to /chat?room=lobby&name=Anu and sends {"say": "..."}.
+// It receives {type: "hello" | "say" | "online" | "error", ...}.
+
+sthiram ROOMS = ["lobby", "malayalam", "code", "cinema", "music"]
+sthiram HISTORY = 50          // messages a newcomer sees
+sthiram MAX_TEXT = 500
+sthiram BURST = 5             // messages at once; after that one per second
+
+cheyyuka clean(text, most) {
+    engil (tharam(text) != "vakku") { thirichu "" }
+    thirichu regex.replace(`[\x00-\x1f\x7f]+`, text, " ").trim().split("").length > most ? "" : regex.replace(`[\x00-\x1f\x7f]+`, text, " ").trim()
+}
+
+cheyyuka create(origin = illa) {
+    puthiya app = http.server()
+    puthiya rooms = {}
+    puthiya total = 0
+    oro (name ithil ROOMS) { rooms[name] = {people: http.room(), history: [], told: 0} }
+    engil (origin) { app.cors(origin) }
+
+    app.page("/", "client.mang")
+    // The same page can also live elsewhere, next to a status.json that names a server.
+    app.get("/status.json", cheyyuka() { thirichu {server: ""} })
+    app.get("/health", cheyyuka() {
+        thirichu {online: ROOMS.map(cheyyuka(r) { thirichu rooms[r].people.count() }).sum(), messages: total}
+    })
+
+    app.socket("/chat", cheyyuka(ws, req) {
+        puthiya room = rooms[req.query.room ?? "lobby"]
+        puthiya name = clean(req.query.name, 24)
+        engil (!room) { thirichu http.response(404, {error: "no such room"}) }
+        engil (!name) { thirichu http.response(400, {error: "a name of 1 to 24 letters is required"}) }
+
+        puthiya credit = BURST
+        puthiya last = time.now()
+        room.people.add(ws)
+        ws.send({type: "hello", rooms: ROOMS, online: room.people.count(), history: room.history})
+
+        ws.onMessage(cheyyuka(text) {
+            puthiya m = illa
+            shramikkuka { m = json.parse(text) } pidikkuka (e) { }
+            puthiya say = tharam(m) == "nighandu" ? clean(m.say, MAX_TEXT) : ""
+            engil (!say) { ws.send({type: "error", error: "1 to ${MAX_TEXT} letters, please"}); thirichu illa }
+
+            puthiya now = time.now()
+            credit = math.min(BURST, credit + (now - last) / 1000)
+            last = now
+            engil (credit < 1) { ws.send({type: "error", error: "Pathukke! (slow down)"}); thirichu illa }
+            credit -= 1
+
+            total += 1
+            puthiya message = {type: "say", id: total, name, text: say, at: now}
+            room.history.push(message)
+            engil (room.history.length > HISTORY) { room.history.shift() }
+            room.people.send(message)
+        })
+    })
+
+    // Telling everybody about every arrival would be 10,000 x 10,000 messages.
+    puthiya ticker = task.every(1000, cheyyuka() {
+        oro (r ithil ROOMS) {
+            puthiya n = rooms[r].people.count()
+            engil (n != rooms[r].told) { rooms[r].told = n; rooms[r].people.send({type: "online", online: n}) }
+        }
+    })
+    thirichu {app, stop: cheyyuka() { ticker.stop(); app.stop() }}
+}

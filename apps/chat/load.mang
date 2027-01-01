@@ -1,0 +1,70 @@
+// Fills a running chat server with people who listen, lets some of them talk,
+// and checks that everybody gets every message in time.
+//
+//   manglish apps/chat/load.mang [people] [rooms 1-5] [messages a second] [seconds] [server]
+//
+// Exits with an error if a message is lost. With RESULT=file.json it also saves
+// the result.
+
+ithu people = akkam(ARGS[0] ?? 10000)
+ithu roomCount = akkam(ARGS[1] ?? 5)
+ithu rate = akkam(ARGS[2] ?? 20)
+ithu seconds = akkam(ARGS[3] ?? 15)
+ithu base = ARGS[4] ?? "ws://127.0.0.1:8080"
+ithu rooms = ["lobby", "malayalam", "code", "cinema", "music"].slice(0, roomCount)
+
+ithu sockets = []
+ithu received = 0
+ithu lost = 0              // connections that ended
+ithu delays = []
+
+kanikkuka "${people} people join ${roomCount} room(s)..."
+ithu began = time.clock()
+ithu next = 0
+task.all(range(50).map(cheyyuka(k) {
+    thirichu cheyyuka() {
+        vare (next < people) {
+            puthiya i = next
+            next += 1
+            puthiya ws = http.socket("${base}/chat?name=user${i}&room=${rooms[i % roomCount]}")
+            puthiya measured = i % 100 < roomCount      // some look at the clock, all count
+            ws.onMessage(cheyyuka(text) {
+                engil (!text.startsWith(`{"type":"say"`)) { thirichu illa }
+                received += 1
+                engil (measured) { delays.push(time.now() - json.parse(text).at) }
+            })
+            ws.onClose(cheyyuka() { lost += 1 })
+            sockets.push({ws, room: i % roomCount})
+        }
+    }
+}))
+ithu joined = (time.clock() - began) / 1000
+ithu sizes = rooms.map(cheyyuka(r, i) { thirichu sockets.filter(cheyyuka(s) { thirichu s.room == i }).length })
+kanikkuka "All connected after ${joined.fixed(1)} s. ${rate} messages a second for ${seconds} s..."
+
+received = 0
+ithu expected = 0
+ithu sent = 0
+ithu start = time.clock()
+vare (sent < rate * seconds) {
+    ithu due = math.min(rate * seconds, (time.clock() - start) / 1000 * rate)
+    vare (sent < due) {
+        ithu who = sockets[sent * 7919 % sockets.length]
+        engil (who.ws.send({say: "Namaskaram, message ${sent}"})) { expected += sizes[who.room] }
+        sent += 1
+    }
+    task.sleep(10)
+}
+ithu talked = (time.clock() - start) / 1000
+oro (i ithil range(600)) { engil (received >= expected) { avasanipikkuka }; task.sleep(50) }
+
+delays = delays.sort(cheyyuka(a, b) { thirichu a - b })
+cheyyuka part(p) { thirichu delays[math.min(delays.length - 1, math.floor(delays.length * p))] ?? 0 }
+ithu result = {users: sockets.length, rooms: roomCount, messages: sent, deliveries: received, missing: expected - received,
+               disconnected: lost, perSecond: math.round(received / talked), p50: part(0.5), p99: part(0.99), max: part(1), at: time.iso()}
+kanikkuka "People connected:    ${result.users} (${lost} lost)"
+kanikkuka "Messages sent:       ${sent}"
+kanikkuka "Messages delivered:  ${received} of ${expected}, ${result.perSecond} a second"
+kanikkuka "Delay:               half within ${result.p50} ms, 99% within ${result.p99} ms, longest ${result.max} ms"
+engil (os.env("RESULT")) { file.write(os.env("RESULT"), json.stringify(result)) }
+os.exit(result.missing || lost || result.users < people ? 1 : 0)
