@@ -41,6 +41,7 @@ struct ThreadState {
     const std::string* file = nullptr;
     const char* stackLimit = nullptr;
     bool holdsLock = false;
+    void (*onBlock)(bool) = nullptr;          // told when this thread starts (true) and stops waiting
 };
 extern thread_local ThreadState tl;
 void checkStack();                            // throws instead of overflowing the stack
@@ -55,6 +56,7 @@ struct LockHeld {                             // acquire the interpreter lock if
 struct LockReleased {                         // release it around a blocking call
     LockReleased(); ~LockReleased();
 };
+void offerLock();                             // in a long run of work: let a waiting thread go first
 void waitUntil(const std::function<bool()>& ready);   // lock held; re-tested on notifyAll
 bool waitFor(const std::function<bool()>& ready, double ms);
 void notifyAll();
@@ -98,7 +100,7 @@ std::string absolutePath(const std::string& p);
 std::string dirName(const std::string& p);
 std::string resolveImport(const std::string& fromFile, const std::string& name);
 std::string loadSource(const std::string& path);      // file or bundle; throws
-std::vector<std::string> findImports(const std::string& src);
+std::vector<std::string> findImports(const std::string& src, std::vector<std::string>* webPages = nullptr);
 
 void runMain(const std::string& path, const std::vector<std::string>& args);
 int  checkFile(const std::string& path);
@@ -114,7 +116,7 @@ void flushOut();
 extern int gTestsRun, gTestsFailed;
 
 // Library entry points
-void initCore(); void initData(); void initSystem(); void initHttp(); void initDb(); void initGui();
+void initCore(); void initData(); void initSystem(); void initHttp(); void initDb(); void initGui(); void initHtml();
 
 // Shared by several libraries
 Value jsonParse(const std::string& s);                 // throws ScriptError
@@ -122,5 +124,9 @@ std::string jsonStringify(const Value& v, int indent = 0);
 std::string urlDecode(std::string_view s, bool plusIsSpace);
 std::string urlEncode(const std::string& s);
 std::string htmlEscape(const std::string& s);
+std::string renderHtml(const Value& v);                // html.div(...) and friends, as text
+bool isHtmlNode(const Value& v);
+std::string randomBytes(size_t n);                     // from the system's secure source
+std::string base64(const std::string& s, bool url);
 std::string toLower(std::string s);
 bool iequals(const std::string& a, const std::string& b);

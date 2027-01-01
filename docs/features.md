@@ -128,9 +128,21 @@ Programs can be split into files with `ulpeduthuka "lib.mang"`.
 An HTTP server and client, SQLite, JSON, password hashing, signed tokens and
 background tasks are built in. See the [backend guide](backend-guide.md).
 
+## Web pages included
+
+```mang
+ithu n = 0
+page.show(cheyyuka() {
+    thirichu html.button({onClick: cheyyuka() { n += 1 }}, "Clicked: ", n)
+})
+```
+
+The same language runs in the browser. See the [web app guide](web-guide.md).
+
 ## Ways to run
 
 - `manglish x.mang` runs a program directly.
+- `manglish web x.mang` runs it in the browser; `-o x.html` saves it as one page.
 - `manglish build x.mang` packs it into one executable, full language included.
 - `mangc x.mang x.exe` compiles a subset to native code with the self-hosted
   compiler.

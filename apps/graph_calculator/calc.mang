@@ -1,0 +1,198 @@
+// The calculator itself: turns text into a function of x, and a function into
+// an SVG picture. It runs in the browser and, for the tests, outside it.
+
+ithu _functions = {
+    sin: math.sin, cos: math.cos, tan: math.tan, sqrt: math.sqrt, abs: math.abs,
+    ln: math.log, log: math.log10, exp: math.exp, floor: math.floor
+}
+ithu _constants = {pi: math.pi, e: math.e}
+
+// Each method reads one level of the grammar and returns a function of x.
+vargam _Parser {
+    cheyyuka thudakkam(text) {
+        njan.at = 0
+        njan.usesX = thetu
+        njan.tokens = regex.matchAll(`(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?|[a-z]+|\S`, text.lower())
+            .map(cheyyuka(m) { thirichu m.text })
+    }
+
+    cheyyuka peek() { thirichu njan.at < njan.tokens.length ? njan.tokens[njan.at] : "" }
+
+    // Steps over the next token if it is one of `wanted`; otherwise gives ""
+    cheyyuka take(wanted) {
+        puthiya t = njan.peek()
+        engil (t == "" || !wanted.contains(t)) { thirichu "" }
+        njan.at += 1
+        thirichu t
+    }
+
+    cheyyuka sum() {
+        puthiya left = njan.product()
+        vare (sheri) {
+            puthiya a = left
+            puthiya op = njan.take(["+", "-"])
+            engil (op == "") { thirichu left }
+            puthiya b = njan.product()
+            left = op == "+" ? cheyyuka(x) { thirichu a(x) + b(x) } : cheyyuka(x) { thirichu a(x) - b(x) }
+        }
+    }
+
+    cheyyuka product() {
+        puthiya left = njan.signed()
+        vare (sheri) {
+            puthiya a = left
+            puthiya op = njan.take(["*", "/"])
+            // 2x, 2(x+1) and x sin(x) multiply without a sign
+            engil (op == "" && !regex.test(`^[a-z(]`, njan.peek())) { thirichu left }
+            puthiya b = njan.signed()
+            left = op == "/" ? cheyyuka(x) { thirichu a(x) / b(x) } : cheyyuka(x) { thirichu a(x) * b(x) }
+        }
+    }
+
+    cheyyuka signed() {
+        engil (njan.take(["+"])) { thirichu njan.signed() }
+        engil (njan.take(["-"])) {
+            puthiya f = njan.signed()
+            thirichu cheyyuka(x) { thirichu -f(x) }
+        }
+        puthiya base = njan.atom()
+        engil (!njan.take(["^"])) { thirichu base }
+        puthiya power = njan.signed()
+        thirichu cheyyuka(x) { thirichu math.pow(base(x), power(x)) }
+    }
+
+    cheyyuka atom() {
+        puthiya t = njan.peek()
+        engil (t == "") { eriyuka "bakki evide? (the expression is not finished)" }
+        njan.at += 1
+        engil (regex.test(`^[\d.]`, t)) {
+            puthiya n = t.toNumber()
+            engil (n == illa) { eriyuka "'${t}' oru number alla (not a number)" }
+            thirichu cheyyuka(x) { thirichu n }
+        }
+        engil (t == "x") {
+            njan.usesX = sheri
+            thirichu cheyyuka(x) { thirichu x }
+        }
+        engil (has(_constants, t)) {
+            puthiya c = _constants[t]
+            thirichu cheyyuka(x) { thirichu c }
+        }
+        engil (has(_functions, t)) {
+            engil (njan.peek() != "(") { eriyuka "${t}-inu shesham '(' venam ('(' is needed after ${t})" }
+            puthiya f = _functions[t]
+            puthiya inner = njan.atom()
+            thirichu cheyyuka(x) { thirichu f(inner(x)) }
+        }
+        engil (t == "(") {
+            puthiya inner = njan.sum()
+            engil (!njan.take([")"])) { eriyuka "')' kanunnilla (a closing bracket is missing)" }
+            thirichu inner
+        }
+        eriyuka "'${t}' manasilayilla (not understood)"
+    }
+}
+
+// "2x + 1" -> {f: a function of x, usesX: sheri}. Throws when it makes no sense.
+cheyyuka compile(text) {
+    engil (text.length > 200) { eriyuka "valare neelam (the expression is too long)" }
+    puthiya p = _Parser(text)
+    puthiya f = p.sum()
+    engil (p.peek() != "") { eriyuka "'${p.peek()}' ivide pattilla (unexpected here)" }
+    thirichu {f, usesX: p.usesX}
+}
+
+cheyyuka _finite(v) { thirichu v == v && math.abs(v) < 1e300 }
+
+// The answer as text, without binary noise: 0.1 + 0.2 is 0.3, sin(pi) is 0
+cheyyuka answer(f) {
+    puthiya v = f(0)
+    engil (!_finite(v)) { eriyuka "utharam illa (there is no such number)" }
+    engil (math.abs(v) < 1e-15) { thirichu "0" }
+    thirichu vakku(math.abs(v) < 1e-6 || math.abs(v) > 1e6 ? v : math.round(v, 12))
+}
+
+// ---------------------------------------------------------------------------
+// Drawing
+// ---------------------------------------------------------------------------
+sthiram W = 640
+sthiram H = 400
+
+// The curve as a list of unbroken lines of [x, y] points.
+cheyyuka curve(f, span) {
+    puthiya at = cheyyuka(x) {
+        shramikkuka {
+            puthiya y = f(x)
+            thirichu _finite(y) ? [x, y] : illa
+        } pidikkuka { thirichu illa }                  // 1/0, sqrt(-1): no point here
+    }
+    puthiya top = span * H / W
+    puthiya lines = [[]]
+    puthiya add = cheyyuka(p) { engil (p) { lines[lines.length - 1].push(p) } }
+
+    // Between two samples the curve may end or jump (tan, 1/x, floor). Halving
+    // the gap finds the place, so the line stops there instead of crossing it.
+    puthiya join = cheyyuka(a, b) {
+        engil (!a.p && !b.p) { thirichu illa }
+        puthiya gap = a.p && b.p ? math.abs(a.p[1] - b.p[1]) : 0
+        engil (a.p && b.p) {
+            puthiya unseen = (a.p[1] > top && b.p[1] > top) || (a.p[1] < -top && b.p[1] < -top)
+            engil (unseen || gap < top / 20) { thirichu illa }
+        }
+        puthiya l = a
+        puthiya r = b
+        oro (i ithil range(30)) {
+            puthiya x = (l.x + r.x) / 2
+            puthiya m = {x, p: at(x)}
+            puthiya goLeft = thetu
+            engil (l.p && r.p && m.p) { goLeft = math.abs(l.p[1] - m.p[1]) > math.abs(m.p[1] - r.p[1]) }
+            illengil { goLeft = (l.p == illa) != (m.p == illa) }
+            engil (goLeft) { r = m } illengil { l = m }
+        }
+        engil (l.p && r.p && math.abs(l.p[1] - r.p[1]) < gap / 2) { thirichu illa }
+        add(l.p)
+        lines.push([])
+        add(r.p)
+    }
+
+    puthiya before = {x: -span, p: at(-span)}
+    add(before.p)
+    oro (i ithil range(1, W + 1)) {
+        puthiya x = span * (2 * i - W) / W
+        puthiya now = {x, p: at(x)}
+        join(before, now)
+        add(now.p)
+        before = now
+    }
+    thirichu lines.filter(cheyyuka(l) { thirichu l.length > 1 })
+}
+
+// Draws f for x from -span to span; both axes use the same scale.
+cheyyuka draw(f, span) {
+    puthiya scale = W / (2 * span)
+    puthiya px = cheyyuka(x) { thirichu (W / 2 + x * scale).fixed(1) }
+    puthiya py = cheyyuka(y) { thirichu math.max(-9 * H, math.min(10 * H, H / 2 - y * scale)).fixed(1) }
+
+    // grid lines 1, 2 or 5 (times a power of ten) apart
+    puthiya rough = span / 5
+    puthiya ten = math.pow(10, math.floor(math.log10(rough)))
+    puthiya step = [1, 2, 5, 10].find(cheyyuka(m) { thirichu m * ten >= rough * 0.999 }) * ten
+
+    puthiya out = []
+    puthiya count = math.floor(span / step)
+    oro (i ithil range(-count, count + 1)) {
+        puthiya v = i * step
+        puthiya name = math.round(v, 6)
+        puthiya kind = i == 0 ? "axis" : "grid"
+        out.push(html.path({class: kind, d: "M${px(v)} 0V${H}"}))
+        engil (i != 0 && math.abs(v) * scale < W / 2 - 15) { out.push(html.text({x: px(v), y: H / 2 + 18, "text-anchor": "middle"}, name)) }
+        engil (math.abs(v) * scale < H / 2) {
+            out.push(html.path({class: kind, d: "M0 ${py(v)}H${W}"}))
+            engil (i != 0 && math.abs(v) * scale < H / 2 - 15) { out.push(html.text({x: W / 2 - 6, y: akkam(py(v)) + 5, "text-anchor": "end"}, name)) }
+        }
+    }
+    oro (line ithil curve(f, span)) {
+        out.push(html.path({class: "curve", d: "M" + line.map(cheyyuka(p) { thirichu px(p[0]) + " " + py(p[1]) }).join("L")}))
+    }
+    thirichu html.svg({viewBox: "0 0 ${W} ${H}"}, out)
+}

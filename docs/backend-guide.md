@@ -73,6 +73,12 @@ thirichu http.response(200, {ok: sheri}, {"Set-Cookie": http.cookie("session", t
 On later requests, `crypto.verifyToken(req.cookies.session ?? "", secret)`
 returns the map, or `illa` if it was forged or has expired.
 
+## The page
+
+`app.page("/", "client.mang")` serves a page written in Manglish, see the
+[web app guide](web-guide.md). `app.static("/", file.join(os.dir, "public"))`
+serves files made with anything else.
+
 ## Calling other services
 
 ```mang
@@ -85,6 +91,31 @@ app.get("/weather/:city", cheyyuka(req) {
 
 Other requests keep being served while this one waits. `task.all` makes several
 calls at the same time.
+
+## Live connections
+
+With a WebSocket the server can speak first. The handler gets the socket and the
+request. A room sends one message to everybody in it, however many they are; who
+leaves is removed by itself.
+
+```mang
+ithu everybody = http.room()
+
+app.socket("/chat", cheyyuka(ws, req) {
+    engil (!req.query.name) { thirichu http.response(400, {error: "name is required"}) }
+    everybody.add(ws)
+    ws.onMessage(cheyyuka(text) { everybody.send("${req.query.name}: ${text}") })
+    ws.onClose(cheyyuka() { everybody.send("${req.query.name} poyi") })
+})
+```
+
+- Returning `http.response(...)` refuses the connection. `app.use` runs first, so
+  sign-in checks work as for any request.
+- Pages of other sites are refused, unless allowed with `app.cors(...)`.
+- Check what arrives like any other input, and limit how often one person may send.
+- Messages of one socket are handled in order, one at a time.
+
+The [chat](../apps/chat/app.mang) is a complete example, tested with 10,000 people.
 
 ## Testing
 
@@ -104,7 +135,8 @@ app.stop()
 ## Deploying
 
 1. `manglish build main.mang -o myapp` packs the program and its modules into
-   one executable. Files such as `public/` are not included; keep them next to
+   one executable, including pages served with `app.page("/", "client.mang")`.
+   Files served with `app.static` are not included; keep them next to
    it and refer to them through `os.dir`. Build on the system you deploy to.
 2. Read settings from the environment: `akkam(os.env("PORT", "8080"))`.
 3. Put a reverse proxy such as Caddy or nginx in front for **HTTPS**, which the
@@ -113,8 +145,10 @@ app.stop()
 
 ## What to expect
 
-- Each connection has a thread, up to 1000 connections. Handlers run one at a
-  time but step aside whenever they wait, so I/O-heavy services do well and
-  CPU-heavy ones use a single core.
-- WebSockets, HTTP/2, streaming responses and drivers for databases other than
+- Waiting connections cost a little memory but no thread; the limit is 50,000.
+  Handlers run one at a time but step aside whenever they wait, so I/O-heavy
+  services do well and CPU-heavy ones use a single core.
+- Every connection is an open file. On Linux, raise the limit for the server if you
+  expect many (`ulimit -n 65536`).
+- HTTP/2, streaming responses and drivers for databases other than
   SQLite are not available yet.

@@ -1,5 +1,24 @@
 # Changelog
 
+## Unreleased
+
+- **Manglish runs in the browser.** Pages, events, forms and requests to a server
+  are written in Manglish, without HTML files or JavaScript. See the
+  [web app guide](docs/web-guide.md).
+  - `manglish web app.mang` runs a page; `-o app.html` saves it as one file
+  - `app.page(path, file)` serves one from a Manglish server
+  - new modules `html` (also on the server), `page`, `storage` and `js`
+- **WebSockets and many users.** `app.socket(path, handler)`, `http.socket(url)` (also in
+  the browser) and `http.room()` for sending to a group.
+  - Idle connections no longer use a thread, and the limit went from 1,000 to
+    50,000 connections.
+  - New app: a [chat](apps/chat/README.md), tested with 10,000 people at once.
+- New app: a [graph calculator](apps/graph_calculator/client.mang), and the page of
+  the todo app is now Manglish too.
+- Fixed: on Windows, `time` functions failed for dates before 1970.
+- Fixed: `math.round` with many digits could add noise to exact numbers
+  (`math.round(512, 12)` gave 512.000000000001).
+
 ## 3.0.0
 
 Manglish grows from a teaching language into one you can build and ship

@@ -8,7 +8,8 @@ same name takes priority, so `ithu time = time.now()` is fine.
 
 - [Global functions](#global-functions) · [Strings](#strings) · [Arrays](#arrays) · [Numbers](#numbers) · [Maps](#maps)
 - [http](#http) · [db](#db) · [json](#json) · [file](#file) · [os](#os) · [task](#task)
-- [crypto](#crypto) · [regex](#regex) · [math](#math) · [time](#time) · [test](#test) · [GUI](#gui-janala)
+- [crypto](#crypto) · [regex](#regex) · [math](#math) · [time](#time) · [test](#test)
+- [html](#html) · [page](#page) · [storage](#storage) · [js](#js) · [GUI](#gui-janala)
 
 `[x]` marks an optional argument.
 
@@ -88,6 +89,8 @@ See the [backend guide](backend-guide.md) for a walkthrough.
 | `app.get(path, f)` `post put patch delete any` | add a route. `:name` matches one segment, a final `*` the rest. The first matching route wins |
 | `app.use(f)` | run before every request; returning anything but `illa` answers it |
 | `app.static(urlPrefix, folder)` | serve files; dotfiles and paths outside the folder are refused |
+| `app.socket(path, f(ws, req))` | accept [WebSockets](#websockets); returning a response refuses |
+| `app.page(path, file)` | serve a Manglish program as a page for the browser; `file` is relative to the calling file. See the [web app guide](web-guide.md) |
 | `app.onError(f(error, req))` / `app.onMissing(f(req))` | custom 500 / 404 answers |
 | `app.cors([origin])` | allow browser requests from another origin (default `*`) |
 | `app.maxBody(bytes)` | largest accepted body (default 10 MB) |
@@ -105,7 +108,8 @@ as `{name, filename, type, data}`.
 | a map, array, number or boolean | 200 with JSON |
 | a string | 200 with plain text |
 | nothing / `illa` | 204 |
-| `http.html(text [, status])` | HTML. Escape values from users: `name.escapeHtml()` |
+| an `html` element | 200 with that page |
+| `http.html(text or element [, status])` | HTML. In text, escape values from users: `name.escapeHtml()` |
 | `http.response(status [, body [, headers]])` | exactly that; an array header value is sent as several headers |
 | `http.redirect(url [, status])` | a redirect |
 | *(an error)* | 500 without details; the details go to stderr |
@@ -127,6 +131,29 @@ Error statuses do not throw; failing to get an answer does.
 `http.encode(s)` / `http.decode(s)` escape text for use in a URL.
 
 On Linux and macOS the client uses the system's libcurl.
+
+### WebSockets
+
+`http.socket(url [, {headers}])` connects and returns a socket, or fails. Outside the
+browser the address starts with `ws://`; in the browser it may also be `wss://` or
+relative. `app.socket` gives the same kind of socket to the server.
+
+| Socket | |
+|---|---|
+| `ws.send(value)` | send text; anything else is sent as JSON. `thetu` if the connection is closed |
+| `ws.onMessage(f(text))` | called for each message, in order |
+| `ws.onClose(f(code, reason))` | called once at the end, whoever closed it |
+| `ws.close([code [, reason]])` | say goodbye; codes of your own are 3000 to 4999 |
+| `ws.open()` | can it still send? |
+
+| `ithu room = http.room()` | only outside the browser |
+|---|---|
+| `room.add(ws)` / `room.remove(ws)` | closed sockets leave by themselves |
+| `room.send(value [, except])` | to all, or all but one; returns how many |
+| `room.count()` | number of sockets |
+
+A message has at most 1 MB and is always text (use `crypto.base64` for other data).
+A client that does not take its messages is disconnected after 4 MB.
 
 ## db
 
@@ -225,6 +252,48 @@ test.run("addition", cheyyuka() {
     test.throws(cheyyuka() { thirichu 1 / 0 }, "division by zero")
 })
 ```
+
+## html
+
+Elements for pages, in the browser and on the server. The
+[web app guide](web-guide.md) explains them.
+
+| Function | Meaning |
+|---|---|
+| `html.div([attributes,] content...)` | an element; the same for every HTML tag and the common SVG ones |
+| `html.tag(name [, attributes], content...)` | an element with any other name |
+| `html.raw(text)` | HTML you trust, not escaped |
+| `html.render(content)` | the HTML as text |
+
+Text and attribute values are escaped. Events must be functions, and
+`javascript:` addresses are refused.
+
+## page
+
+Only in the browser.
+
+| Function | Meaning |
+|---|---|
+| `page.show([selector,] f)` | show what `f()` returns in the page, or in one element of it, and again after every event |
+| `page.refresh()` | draw again now |
+| `page.title([text])` | read or set the title |
+| `page.css(text)` | add a style sheet |
+| `page.find(selector)` | the first matching element, as a [JavaScript object](#js), or `illa` |
+| `page.on(event, f(e))` | an event of the whole window, such as `"keydown"` or `"resize"` |
+| `page.path()` / `page.query()` | the path, and the query as a map |
+| `page.go(url)` | change the address and draw again; another site is opened normally |
+
+## storage
+
+Only in the browser: `storage.set(key, value)`, `storage.get(key [, fallback])`,
+`storage.remove(key)`. Values are kept as JSON in the browser's local storage.
+
+## js
+
+Only in the browser: `js.get("window.innerWidth")`, `js.set(path, value)`,
+`js.call("navigator.clipboard.writeText", text)` and `js.new("Date", 0)`. Numbers, text,
+arrays and maps are converted. Other objects keep `get(path)`, `set(path, value)`
+and `call(path, ...)`. A promise is waited for.
 
 ## GUI (janala)
 

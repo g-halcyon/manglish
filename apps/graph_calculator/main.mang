@@ -1,0 +1,8 @@
+// Serves the calculator at http://localhost:8090 (set PORT to change that).
+// The program itself is client.mang; this is the whole server.
+ithu app = http.server()
+app.page("/", "client.mang")
+
+ithu port = akkam(os.env("PORT", "8090"))
+kanikkuka "Kanakku thayyar: http://localhost:${port}"
+app.listen(port)

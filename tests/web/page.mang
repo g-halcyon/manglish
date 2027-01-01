@@ -1,0 +1,148 @@
+// Runs in a browser (see tests/web_test.mang) and writes its results on the page.
+ithu results = []
+// Collects the results, for the program that opened the browser
+cheyyuka check(name, f) {
+    shramikkuka { f(); results.push({name}) } pidikkuka (e) { results.push({name, error: "Line ${e.line}: ${e.message}"}) }
+}
+ithu n = 0
+ithu items = ["a", "b", "c"]
+ithu name = "Anu"
+ithu extra = thetu
+ithu sent = illa
+ithu on = sheri
+
+page.title("ശരി test")
+page.css("#box { color: rgb(1, 2, 3) }")
+page.show(cheyyuka() {
+    thirichu [
+        extra ? html.p("extra") : illa,
+        html.button({id: "add", onClick: cheyyuka() { n += 1 }}, "Count: ", n),
+        html.button({id: "slow", onClick: cheyyuka() { task.sleep(30); n += 10 }}, "slow"),
+        html.button({id: "bad", onClick: cheyyuka() { eriyuka "pani kitti" }}, "bad"),
+        html.input({id: "name", value: name, onInput: cheyyuka(e) { name = e.value }}),
+        html.p({id: "box", class: n > 0 ? "on" : illa, hidden: thetu, style: {"font-weight": 700}}, "<b>${name}</b>"),
+        html.ul({id: "list"}, items.map(cheyyuka(x) { thirichu html.li({key: x}, html.input({id: "i-" + x}), x) })),
+        html.form({id: "form", onSubmit: cheyyuka(e) { sent = e.data }},
+            html.input({name: "city", value: "കൊച്ചി"}), html.input({name: "ok", type: "checkbox", checked: on, onChange: cheyyuka(e) { on = e.checked }}),
+            html.select({name: "size", value: "m"}, html.option({value: "s"}, "S"), html.option({value: "m"}, "M")), html.button({name: "go", value: "1"}, "Go")),
+        html.svg({viewBox: "0 0 10 10"}, html.circle({r: n})),
+        html.div({id: "raw"}, html.raw("<i>raw</i>")),
+        on ? "text" : illa,
+        html.img({src: "/hold", hidden: sheri})      // the browser closes when this has loaded
+    ]
+})
+
+cheyyuka el(s) { thirichu page.find(s) }
+cheyyuka text(s) { thirichu el(s).get("textContent") }
+cheyyuka click(s) { el(s).call("click") }
+
+check("events redraw the page", cheyyuka() {
+    test.equal(text("#add"), "Count: 0")
+    click("#add"); click("#add")
+    test.equal(text("#add"), "Count: 2")
+    test.equal(el("#box").get("className"), "on")
+    test.equal(el("circle").call("getAttribute", "r"), "2")
+    test.equal(el("circle").get("namespaceURI"), "http://www.w3.org/2000/svg")
+})
+check("an event may wait", cheyyuka() {
+    click("#slow")
+    test.equal(text("#add"), "Count: 2")
+    task.sleep(80)
+    test.equal(text("#add"), "Count: 12")
+})
+check("text is never treated as HTML", cheyyuka() {
+    test.equal(text("#box"), "<b>Anu</b>")
+    test.equal(el("#box b"), illa)
+    test.equal(text("#raw i"), "raw")
+    test.throws(cheyyuka() { html.a({href: " java\nscript:alert(1)"}) }, "not allowed")
+    test.throws(cheyyuka() { html.div({onclick: "alert(1)"}) }, "needs a function")
+    test.throws(cheyyuka() { html.tag("img src=x") }, "invalid tag")
+    test.throws(cheyyuka() { html.div({"x onload=y": 1}) }, "invalid attribute")
+    test.equal(html.render(html.p({}, json.parse(`{"tag": "script", "children": ["<x>"]}`))),
+               `<p>{&quot;tag&quot;: &quot;script&quot;, &quot;children&quot;: shreni[&quot;&lt;x&gt;&quot;]}</p>`)
+})
+check("input, style and css", cheyyuka() {
+    ithu box = el("#name")
+    box.set("value", "ബിനു")
+    box.call("dispatchEvent", js.new("Event", "input"))
+    test.equal(name, "ബിനു")
+    test.equal(text("#box"), "<b>ബിനു</b>")
+    test.equal(js.call("getComputedStyle", el("#box")).get("color"), "rgb(1, 2, 3)")
+    test.equal(el("#box").get("style.fontWeight"), "700")
+    test.equal(js.get("document.title"), "ശരി test")
+})
+check("lists keep their elements, focus and typed text", cheyyuka() {
+    ithu b = el("#i-b")
+    b.set("value", "typed")
+    b.call("focus")
+    b.call("setSelectionRange", 1, 3)
+    items = ["c", "new", "b", "a"]
+    page.refresh()
+    test.equal(text("#list"), "cnewba")
+    test.equal(el("#i-b").get("value"), "typed")
+    test.equal(js.get("document.activeElement.id"), "i-b")
+    test.equal([b.get("selectionStart"), b.get("selectionEnd")], [1, 3])
+    items = ["b"]
+    page.refresh()
+    test.equal([text("#list"), el("#i-b").get("value"), js.get("document.activeElement.id")], ["b", "typed", "i-b"])
+    extra = sheri                  // an element appears above the others
+    page.refresh()
+    test.equal([text("p"), js.get("document.activeElement.id")], ["extra", "i-b"])
+    extra = thetu
+    page.refresh()
+    test.equal(js.get("document.activeElement.id"), "i-b")
+})
+check("forms give their data", cheyyuka() {
+    el("#form button").call("click")
+    test.equal(sent, {city: "കൊച്ചി", ok: "on", size: "m", go: "1"})
+    el("#form input[type=checkbox]").call("click")
+    test.equal(on, thetu)
+    test.equal(el("#form input[type=checkbox]").get("checked"), thetu)
+})
+check("errors are shown while developing, and the page goes on", cheyyuka() {
+    click("#bad")
+    task.sleep(20)
+    test.ok(text("#manglish-error").contains("pani kitti"))
+    el("#manglish-error").call("remove")
+    click("#add")
+    test.equal(text("#add"), "Count: 13")
+})
+check("JavaScript values", cheyyuka() {
+    test.equal(js.call("JSON.parse", `{"a": [1, null, "ക"]}`), {a: [1, illa, "ക"]})
+    test.equal(js.call("Promise.resolve", 5), 5)
+    test.equal(js.call("Array.from", [1, 2], cheyyuka(x) { thirichu x * 2 }), [2, 4])
+    test.throws(cheyyuka() { js.call("no.such.thing") }, "no such thing")
+    test.throws(cheyyuka() { js.call("JSON.parse", "{") }, "JSON")
+})
+check("storage", cheyyuka() {
+    storage.set("മ", {a: [1, sheri, "ക"]})
+    test.equal(storage.get("മ"), {a: [1, sheri, "ക"]})
+    storage.remove("മ")
+    test.equal(storage.get("മ", "none"), "none")
+})
+check("http and addresses", cheyyuka() {
+    ithu r = http.post("/echo", {peru: "അനു"}, {headers: {"X-Test": "1"}})
+    test.equal([r.status, r.json], [201, {got: {peru: "അനു"}, test: "1"}])
+    ithu both = task.all([cheyyuka() { thirichu http.get("/missing").status }, cheyyuka() { thirichu http.get("/echo?q=" + http.encode("a b&ക")).json.q }])
+    test.equal(both, [404, "a b&ക"])
+    test.throws(cheyyuka() { http.get("/slow", {timeout: 50}) }, "timed out")
+    test.equal(page.query(), {from: "ത"})
+    page.go("/other/ക?x=1")
+    test.equal([page.path(), page.query()], ["/other/ക", {x: "1"}])
+})
+check("sockets", cheyyuka() {
+    ithu ws = http.socket("/echo")
+    ithu got = []
+    ithu end = illa
+    ws.onMessage(cheyyuka(text) { engil (text == "slow") { task.sleep(30) }; got.push(text); n = got.length })
+    ws.onClose(cheyyuka(code, reason) { end = [code, reason] })
+    test.equal([ws.open(), ws.send("slow"), ws.send({a: "ക"}), ws.send("x")], [sheri, sheri, sheri, sheri])
+    oro (i ithil range(100)) { engil (got.length == 3) { avasanipikkuka }; task.sleep(20) }
+    test.equal(got, ["slow", `{"a":"ക"}`, "x"])
+    test.equal(text("#add"), "Count: 3")
+    ws.send("bye")
+    oro (i ithil range(100)) { engil (end) { avasanipikkuka }; task.sleep(20) }
+    test.equal([end, ws.open(), ws.send("late")], [[4002, "ശരി"], thetu, thetu])
+    test.throws(cheyyuka() { http.socket("/missing") }, "cannot connect")
+})
+http.post("/report", results)

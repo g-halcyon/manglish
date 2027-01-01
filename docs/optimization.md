@@ -18,6 +18,11 @@
 A small benchmark, `fib(27)` plus a million-round loop, went from 3.2 s in 2.0
 to 0.29 s in 3.0 on the same machine.
 
+## In the browser
+
+The [browser version](architecture.md#in-the-browser) is compiled to JavaScript,
+which browsers turn into machine code. The same benchmark takes about 0.07 s there.
+
 ## The self-hosted compiler
 
 `mangc` emits simple C++ in which every operator is a call to a small inline

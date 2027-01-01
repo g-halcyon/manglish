@@ -1,0 +1,107 @@
+// Programs compiled to JavaScript: they must behave as in the interpreter, and
+// pages must work in a real browser. Needs Node.js and Chrome, Chromium or Edge;
+// without them these tests are skipped, except in CI.
+
+ithu root = file.join(os.dir, "..")
+ithu tmp = file.join(os.dir, "web_${crypto.randomHex(4)}.tmp")
+file.mkdir(tmp)
+
+cheyyuka skip(what) {
+    engil (os.env("CI")) { eriyuka what + " not found" }
+    kanikkuka "  (skipped: ${what} not found)"
+}
+ithu quiet = os.platform == "windows" ? " 2>nul" : " 2>/dev/null"
+cheyyuka compile(src, out) {
+    ithu r = os.exec(`"${os.exe}" web "${src}" -o "${out}"` + quiet)
+    test.equal([r.code, r.code ? r.output : ""], [0, ""])
+}
+
+test.run("the same results in JavaScript", cheyyuka() {
+    engil (os.exec("node --version").code != 0) { thirichu skip("Node.js") }
+    ithu names = ["examples/hello", "examples/fibonacci", "examples/arrays_strings", "examples/timetravel", "examples/maps_closures",
+                  "examples/classes_errors", "selfhost/test_input", "tests/language_test", "tests/web/same"]
+    ithu outputs = task.all(names.map(cheyyuka(name, i) {
+        thirichu cheyyuka() {
+            puthiya src = file.join(root, name + ".mang")
+            puthiya out = file.join(tmp, "${i}.js")
+            compile(src, out)
+            thirichu [os.exec(`"${os.exe}" "${src}"`), os.exec(`node "${out}"`)]
+        }
+    }))
+    oro (i, name ithil names) {
+        ithu want = outputs[i][0]
+        ithu got = outputs[i][1]
+        test.equal([name, want.code, got.code], [name, 0, 0])
+        test.ok(want.output)
+        ithu g = got.output.lines()
+        ithu w = want.output.lines()
+        oro (k ithil range(math.max(g.length, w.length))) { // only the first difference, not both outputs
+            engil (g[k] != w[k]) { test.equal([name, k + 1, g[k]], [name, k + 1, w[k]]) }
+        }
+    }
+})
+
+cheyyuka browser() {
+    ithu known = [
+        os.env("ProgramFiles(x86)", "") + "/Microsoft/Edge/Application/msedge.exe",
+        os.env("ProgramFiles", "") + "/Google/Chrome/Application/chrome.exe",
+        "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+        "/usr/bin/google-chrome", "/usr/bin/chromium", "/usr/bin/chromium-browser"]
+    thirichu os.env("BROWSER_PATH") ?? known.find(file.exists)
+}
+
+test.run("pages in a browser", cheyyuka() {
+    ithu exe = browser()
+    engil (!exe) { thirichu skip("a browser") }
+    ithu results = illa
+    ithu app = http.server()
+    app.page("/", "web/page.mang")
+    app.post("/echo", cheyyuka(req) { thirichu http.response(201, {got: req.json, test: req.headers["x-test"]}) })
+    app.get("/echo", cheyyuka(req) { thirichu req.query })
+    app.socket("/echo", cheyyuka(ws) { ws.onMessage(cheyyuka(text) { engil (text == "bye") { ws.close(4002, "ശരി") }; ws.send(text) }) })
+    app.get("/slow", cheyyuka() { task.sleep(1000) })
+    app.post("/report", cheyyuka(req) { results = req.json })
+    app.get("/hold", cheyyuka() {
+        oro (i ithil range(300)) { engil (results) { avasanipikkuka }; task.sleep(100) }
+    })
+    ithu port = app.start(0)
+    ithu r = os.exec(`"${exe}" --headless=new --disable-gpu --no-first-run --user-data-dir="${file.join(tmp, "profile")}" --dump-dom "http://localhost:${port}/?from=%E0%B4%A4"` + quiet)
+    app.stop()
+    test.ok(results, "the page did not finish: " + r.output)
+    test.equal(results.filter(cheyyuka(x) { thirichu x.error }), [])
+    test.ok(results.length >= 10)
+})
+
+test.run("the html module", cheyyuka() {
+    ithu page = html.html(html.head(html.title("A & B"), html.style("a > b { }")), html.body({class: "x\"y", hidden: sheri, id: illa},
+        ["<script>", 1, illa, thetu, [html.br()]], html.input({value: "'", onInput: cheyyuka() { }}), html.raw("<b>ok</b>"), html.p({style: {color: "red", margin: 0}})))
+    test.equal(html.render(page), `<html><head><title>A &amp; B</title><style>a > b { }</style></head><body class="x&quot;y" hidden>&lt;script&gt;1<br><input value="&#39;"><b>ok</b><p style="color: red; margin: 0"></p></body></html>`)
+    ithu app = http.server()
+    app.get("/", cheyyuka() { thirichu page })
+    app.get("/part", cheyyuka() { thirichu http.html(html.p("x"), 202) })
+    ithu url = "http://localhost:${app.start(0)}"
+    ithu r = http.get(url)
+    test.ok(r.headers["content-type"].startsWith("text/html") && r.body.startsWith("<!doctype html><html><head>"))
+    r = http.get(url + "/part")
+    test.equal([r.status, r.body], [202, "<p>x</p>"])
+    app.stop()
+    test.throws(cheyyuka() { html.render(html.style("</style><script>")) }, "not allowed")
+})
+
+test.run("mistakes in pages are reported", cheyyuka() {
+    ithu src = file.join(tmp, "bad.mang")
+    file.write(src, "page.show(")
+    ithu r = os.exec(`"${os.exe}" web "${src}" -o "${file.join(tmp, "bad.html")}" 2>&1`)
+    test.ok(r.code != 0 && r.output.contains("Line 1") && !file.exists(file.join(tmp, "bad.html")))
+    file.write(src, "kanikkuka file.read(\"x\")\nkanikkuka nope")
+    r = os.exec(`"${os.exe}" web "${src}" -o "${file.join(tmp, "bad.html")}" 2>&1`)
+    test.ok(r.output.contains("'file' browser-il illa") && r.output.contains("'nope'"))
+    test.throws(cheyyuka() { page.title() }, "only works in the browser")
+})
+
+// a browser may hold on to its profile for a moment
+cheyyuka clean(path) {
+    engil (file.isDir(path)) { oro (f ithil file.list(path)) { clean(file.join(path, f)) } }
+    oro (i ithil range(20)) { shramikkuka { file.remove(path); avasanipikkuka } pidikkuka { task.sleep(100) } }
+}
+clean(tmp)

@@ -82,6 +82,6 @@ cheyyuka create(store, secret, secureCookies = thetu) {
         thirichu store.removeTodo(user.id, req.params.id) ? illa : _problem(404, "no such todo")
     }))
 
-    app.static("/", file.join(os.dir, "public"))
+    app.page("/", "client.mang")
     thirichu app
 }

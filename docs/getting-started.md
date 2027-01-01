@@ -63,6 +63,10 @@ Put tests in a file ending in `_test.mang` and run `manglish test`. See
 `manglish build first.mang -o first` creates one executable containing the
 program and every module it imports. The other computer needs nothing else.
 
+`manglish web page.mang` runs a program in the browser, and
+`manglish web page.mang -o page.html` saves it as one page. See the
+[web app guide](web-guide.md).
+
 On Windows, `mangc input.mang output.exe` uses the
 [self-hosted compiler](self-hosting.md) instead. It supports a small subset of
 the language and needs the C++ tools.
@@ -71,4 +75,5 @@ the language and needs the C++ tools.
 
 - [language-reference.md](language-reference.md) for the whole language
 - [backend-guide.md](backend-guide.md) to build an API
+- [web-guide.md](web-guide.md) to build pages for the browser
 - [time-travel.md](time-travel.md) for what makes Manglish unusual

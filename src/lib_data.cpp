@@ -282,6 +282,7 @@ std::string hex(const std::string& s) {
     for (unsigned char c : s) { o += d[c >> 4]; o += d[c & 15]; }
     return o;
 }
+}
 std::string randomBytes(size_t n) {
     std::string out(n, '\0');
 #ifdef _WIN32
@@ -307,6 +308,7 @@ std::string base64(const std::string& s, bool url) {
     }
     return o;
 }
+namespace {
 bool unbase64(const std::string& s, std::string& out) {       // accepts both alphabets
     uint32_t v = 0; int bits = 0;
     out.clear();
@@ -334,14 +336,34 @@ const int PBKDF2_ROUNDS = 600000;
 // ---------------------------------------------------------------------------
 // time
 // ---------------------------------------------------------------------------
+long long daysFromCivil(long long y, int m, int d);
 std::tm breakDown(double ms, bool utc) {
     if (!(std::fabs(ms) < 8.6e15)) fail("samayam sheriyalla (time value out of range)");
-    std::time_t t = (std::time_t)std::floor(ms / 1000);
+    double sec = std::floor(ms / 1000);
     std::tm tm{};
+    if (utc) {                                                // the C library refuses years before 1970 on Windows
+        long long days = (long long)std::floor(sec / 86400), left = (long long)sec - days * 86400;
+        long long z = days + 719468, era = (z >= 0 ? z : z - 146096) / 146097;
+        int doe = (int)(z - era * 146097), yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+        int doy = doe - (365 * yoe + yoe / 4 - yoe / 100), mp = (5 * doy + 2) / 153;
+        tm.tm_mday = doy - (153 * mp + 2) / 5 + 1;
+        tm.tm_mon = mp < 10 ? mp + 2 : mp - 10;
+        tm.tm_year = (int)(yoe + era * 400 + (tm.tm_mon < 2) - 1900);
+        tm.tm_hour = (int)(left / 3600); tm.tm_min = (int)(left / 60 % 60); tm.tm_sec = (int)(left % 60);
+        return tm;
+    }
 #ifdef _WIN32
-    if (utc ? gmtime_s(&tm, &t) : localtime_s(&tm, &t)) fail("samayam sheriyalla (time value out of range)");
+    ULARGE_INTEGER t;
+    SYSTEMTIME u, l;
+    double ticks = (sec + 11644473600.0) * 1e7;               // since 1601
+    t.QuadPart = ticks < 0 ? ~0ull : (ULONGLONG)ticks;
+    FILETIME f{t.LowPart, t.HighPart};
+    if (ticks < 0 || !FileTimeToSystemTime(&f, &u) || !SystemTimeToTzSpecificLocalTime(nullptr, &u, &l)) fail("samayam sheriyalla (time value out of range)");
+    tm.tm_year = l.wYear - 1900; tm.tm_mon = l.wMonth - 1; tm.tm_mday = l.wDay; tm.tm_wday = l.wDayOfWeek;
+    tm.tm_hour = l.wHour; tm.tm_min = l.wMinute; tm.tm_sec = l.wSecond;
 #else
-    if (!(utc ? gmtime_r(&t, &tm) : localtime_r(&t, &tm))) fail("samayam sheriyalla (time value out of range)");
+    std::time_t t = (std::time_t)sec;
+    if (!localtime_r(&t, &tm)) fail("samayam sheriyalla (time value out of range)");
 #endif
     return tm;
 }
@@ -454,8 +476,11 @@ void initData() {
             long long d = a.integer(1, 0);
             if (d == 0) return N(std::round(x));
             if (d < 0 || d > 15) fail("'round' 0 muthal 15 vare (digits must be 0-15)");
+            // 1.005 is stored as 1.00499..., so a tiny nudge makes ties round away
+            // from zero. Near the limit of a double's digits it would be visible.
+            if (std::fabs(x) * std::pow(10.0, (double)d) < 1e13) x += x * 1e-15;
             char buf[400];
-            std::snprintf(buf, sizeof buf, "%.*f", (int)d, x + (x < 0 ? -1 : 1) * std::fabs(x) * 1e-15);
+            std::snprintf(buf, sizeof buf, "%.*f", (int)d, x);
             return N(std::strtod(buf, nullptr));
         })
         .fn("min", 1, -1, [](Args& a) { double m = a.num(0); for (int i = 1; i < a.n; ++i) m = std::fmin(m, a.num(i)); return N(m); })

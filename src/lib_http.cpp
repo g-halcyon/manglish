@@ -1,12 +1,14 @@
 // ============================================================================
 //  http module: server and client.
 //
-//  Server: one thread per connection. Reading the request and writing the
-//  response happen outside the interpreter lock, so slow clients never hold up
-//  other requests; only the handler itself runs under the lock.
+//  Server: idle connections are watched by lib_socket.cpp. A request gets a
+//  pooled thread. Reading it and writing the response happen outside the
+//  interpreter lock, so slow clients never hold up other requests; only the
+//  handler itself runs under the lock.
 //  Client: WinHTTP on Windows, libcurl (loaded at run time) elsewhere.
 // ============================================================================
-#include "interp.h"
+#include "net.h"
+#include "web.h"
 #include <algorithm>
 #include <atomic>
 #include <cstdio>
@@ -14,33 +16,13 @@
 #include <filesystem>
 #include <fstream>
 #include <sstream>
+#include <thread>
 #ifdef _WIN32
-#define WIN32_LEAN_AND_MEAN
-#define NOMINMAX
-#include <winsock2.h>
-#include <ws2tcpip.h>
-#include <windows.h>
 #include <winhttp.h>
-typedef SOCKET Sock;
-static const Sock NOSOCK = INVALID_SOCKET;
-static void closeSock(Sock s) { closesocket(s); }
 #else
-#include <arpa/inet.h>
 #include <csignal>
 #include <dlfcn.h>
-#include <netdb.h>
-#include <netinet/in.h>
-#include <netinet/tcp.h>
-#include <sys/select.h>
-#include <sys/socket.h>
-#include <sys/time.h>
-#include <unistd.h>
-typedef int Sock;
-static const Sock NOSOCK = -1;
-static void closeSock(Sock s) { close(s); }
-#endif
-#ifndef MSG_NOSIGNAL
-#define MSG_NOSIGNAL 0
+#include <sys/resource.h>
 #endif
 
 namespace fs = std::filesystem;
@@ -108,9 +90,8 @@ struct Server {
 };
 typedef std::shared_ptr<Server> ServerP;
 static Class *gServerClass, *gResponseClass;
-static const int MAX_CONNECTIONS = 1000;
+static const int MAX_CONNECTIONS = 50000;
 static const size_t MAX_HEADER = 64 * 1024;
-static const size_t HANDLER_STACK = 8 << 20;
 
 static ServerP& serverOf(Args& a) {
     return *reinterpret_cast<ServerP*>(a.self.asInst()->native.get());
@@ -196,7 +177,11 @@ static Reply toReply(const Value& v) {
         }
     } else if (v.isNil()) r.status = 204;
     bool typed = hasHeader(r.headers, "Content-Type");
-    if (body.isStr()) {
+    if (isHtmlNode(body)) {
+        r.body = renderHtml(body);
+        if (r.body.compare(0, 5, "<html") == 0) r.body = "<!doctype html>" + r.body;
+        if (!typed) r.headers.push_back({"Content-Type", "text/html; charset=utf-8"});
+    } else if (body.isStr()) {
         r.body = body.s();
         if (!typed) r.headers.push_back({"Content-Type", "text/plain; charset=utf-8"});
     } else if (!body.isNil()) {
@@ -316,7 +301,8 @@ static bool staticFile(const std::string& root, const std::vector<std::string>& 
     return fs::is_regular_file(out, ec);
 }
 
-static Reply route(Server& sv, const RawRequest& q, std::string& filePath) {
+// For a WebSocket, `socket` is set if the connection is to become one.
+static Reply route(Server& sv, const RawRequest& q, std::string& filePath, WsP* socket) {
     std::vector<std::string> path;
     for (auto& s : splitPath(q.path)) path.push_back(urlDecode(s, false));
     Value req;
@@ -328,15 +314,24 @@ static Reply route(Server& sv, const RawRequest& q, std::string& filePath) {
             if (!r.isNil()) return toReply(r);
         }
         bool otherMethod = false;
-        std::string want = q.method;
+        std::string want = socket ? "SOCKET" : q.method;
         for (int pass = 0; pass < (q.method == "HEAD" ? 2 : 1); ++pass) {
             if (pass == 1) want = "GET";
             for (size_t i = 0; i < sv.routes.size(); ++i) {
                 Value params = Value::map();
                 if (!matchRoute(sv.routes[i].parts, path, &params.asMap()->m)) continue;
-                if (sv.routes[i].method != "*" && sv.routes[i].method != want) { otherMethod = true; continue; }
+                if (sv.routes[i].method != want && (socket || sv.routes[i].method != "*")) { otherMethod = true; continue; }
                 req.asMap()->m.set("params", params);
                 Value fn = sv.routes[i].fn;
+                if (socket) {                                 // fn(ws, req); returning a response refuses it
+                    WsP w;
+                    Value args[2] = {newSocket(w), req}, v;
+                    int n = funcArity(fn);
+                    try { v = callValue(fn, args, n < 0 || n > 2 ? 2 : n); } catch (ScriptError&) { abandonSocket(w); throw; }
+                    if (v.t == T::Inst && v.asInst()->cls.p == gResponseClass) { abandonSocket(w); return toReply(v); }
+                    *socket = w;
+                    return Reply();
+                }
                 Value args[1] = {req};
                 return toReply(callValue(fn, args, funcArity(fn) == 0 ? 0 : 1));
             }
@@ -370,29 +365,6 @@ static Reply route(Server& sv, const RawRequest& q, std::string& filePath) {
 // ---------------------------------------------------------------------------
 // Connections (interpreter lock not held)
 // ---------------------------------------------------------------------------
-static void setTimeout(Sock s, int ms) {
-#ifdef _WIN32
-    DWORD t = (DWORD)ms;
-    setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, (const char*)&t, sizeof t);
-    t = 30000;
-    setsockopt(s, SOL_SOCKET, SO_SNDTIMEO, (const char*)&t, sizeof t);
-#else
-    timeval t{ms / 1000, (ms % 1000) * 1000};
-    setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, &t, sizeof t);
-    t = {30, 0};
-    setsockopt(s, SOL_SOCKET, SO_SNDTIMEO, &t, sizeof t);
-#endif
-}
-static bool sendAll(Sock s, const std::string& d) {
-    size_t at = 0;
-    while (at < d.size()) {
-        int n = (int)send(s, d.data() + at, (int)std::min(d.size() - at, (size_t)1 << 20), MSG_NOSIGNAL);
-        if (n <= 0) return false;
-        at += (size_t)n;
-    }
-    return true;
-}
-
 struct Conn {
     Sock s;
     std::string buf;
@@ -500,16 +472,28 @@ static int readRequest(Conn& c, const Server& sv, RawRequest& q) {
     return 0;
 }
 
-static void serveConnection(Server& sv, Sock sock, const std::string& ip) {
-    Conn c{sock, {}};
-    int one = 1;
-    setsockopt(sock, IPPROTO_TCP, TCP_NODELAY, (const char*)&one, sizeof one);
-    while (!sv.stopping) {
-        setTimeout(sock, 15000);                              // idle keep-alive limit
+// A page on another site must not open a socket with the visitor's cookies.
+static bool sameSite(const Server& sv, const RawRequest& q) {
+    std::string from = q.header("origin");
+    if (from.empty() || sv.cors == "*" || from == sv.cors) return true;
+    size_t at = from.find("://");
+    std::string host = at == std::string::npos ? "" : from.substr(at + 3), proxied = q.header("x-forwarded-host");
+    return iequals(host, q.header("host")) || iequals(host, trim(proxied.substr(0, proxied.find(','))));
+}
+
+// Runs on a pooled thread, with at least the head of a request in `buf`.
+static void serveConnection(Server& sv, Sock sock, const std::string& ip, std::string buf) {
+    Conn c{sock, std::move(buf)};
+    auto done = [&sv, sock] { closeSock(sock); --sv.connections; };
+    while (true) {
+        setTimeout(sock, 15000);
         RawRequest q;
         q.ip = ip;
         int st = readRequest(c, sv, q);
-        if (st < 0) return;
+        if (st < 0) return done();
+        bool upgrade = iequals(q.header("upgrade"), "websocket");
+        std::string key = q.header("sec-websocket-key");
+        if (upgrade && st == 0 && (q.method != "GET" || key.size() != 24 || q.header("sec-websocket-version") != "13")) st = 400;
         if (st > 0) {
             sendAll(sock, serialize(errorReply(st, statusText(st)), false, false, sv));
 #ifdef _WIN32
@@ -520,18 +504,27 @@ static void serveConnection(Server& sv, Sock sock, const std::string& ip) {
             setTimeout(sock, 1000);                           // let the client read the answer first
             char drop[4096];
             for (int i = 0; i < 64 && recv(sock, drop, sizeof drop, 0) > 0; ++i) {}
-            return;
+            return done();
         }
         Reply r;
         std::string file;
+        WsP socket;
         if (!sv.cors.empty() && q.method == "OPTIONS" && !q.header("access-control-request-method").empty()) {
             r.status = 204;
             r.headers = {{"Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS"}, {"Access-Control-Max-Age", "600"}};
             std::string want = q.header("access-control-request-headers");
             if (!want.empty()) r.headers.push_back({"Access-Control-Allow-Headers", want});
-        } else {
+        } else if (upgrade && !sameSite(sv, q)) r = errorReply(403, "this origin is not allowed");
+        else {
             LockHeld lock;
-            r = route(sv, q, file);
+            r = route(sv, q, file, upgrade ? &socket : nullptr);
+        }
+        flushOut();
+        if (socket) {
+            setTimeout(sock, 30000);
+            sendAll(sock, "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: " + socketAcceptKey(key) + "\r\n\r\n");
+            startSocket(socket, sock, std::move(c.buf), false, &sv.stopping, [&sv] { --sv.connections; });
+            return;
         }
         if (!file.empty()) {
             std::ifstream f(file, std::ios::binary);
@@ -540,13 +533,23 @@ static void serveConnection(Server& sv, Sock sock, const std::string& ip) {
             r.body = ss.str();
             r.headers.push_back({"Content-Type", mimeType(fs::path(file).extension().string())});
         }
-        flushOut();
         std::string con = toLower(q.header("connection"));
-        bool keep = q.http11 ? con != "close" : con == "keep-alive";
-        if (!sendAll(sock, serialize(r, q.method == "HEAD", keep && !sv.stopping, sv)) || !keep) return;
+        bool keep = (q.http11 ? con.find("close") == std::string::npos : con == "keep-alive") && !sv.stopping, ready = false;
+        if (!sendAll(sock, serialize(r, q.method == "HEAD", keep, sv)) || !keep) return done();
+        // A busy client sends the next request at once. Any other waits without a thread.
+        if (c.buf.empty()) { waitReadable(&sock, 1, 1, &ready); if (ready && !c.fill()) return done(); }
+        if (c.buf.find("\r\n\r\n") == std::string::npos) {
+            awaitRequest(sock, std::move(c.buf), &sv.stopping, [&sv, sock, ip](std::string b) { serveConnection(sv, sock, ip, std::move(b)); }, [&sv] { --sv.connections; });
+            return;
+        }
     }
 }
 
+#ifdef SOMAXCONN_HINT
+static const int BACKLOG = SOMAXCONN_HINT(4096);              // Windows
+#else
+static const int BACKLOG = 4096;
+#endif
 static Sock openListener(int family, const std::string& host, int& port, std::string& err) {
     Sock s = socket(family, SOCK_STREAM, 0);
     if (s == NOSOCK) { err = "socket"; return NOSOCK; }
@@ -570,7 +573,7 @@ static Sock openListener(int family, const std::string& host, int& port, std::st
         len = sizeof *a;
         if (inet_pton(AF_INET, host.c_str(), &a->sin_addr) != 1) { err = "host sheriyalla (bad address)"; closeSock(s); return NOSOCK; }
     }
-    if (bind(s, (sockaddr*)&ss, len) || listen(s, 511)) { err = "port upayogathilaanu (port is in use or not allowed)"; closeSock(s); return NOSOCK; }
+    if (bind(s, (sockaddr*)&ss, len) || listen(s, BACKLOG)) { err = "port upayogathilaanu (port is in use or not allowed)"; closeSock(s); return NOSOCK; }
     if (port == 0) {
         getsockname(s, (sockaddr*)&ss, &len);
         port = ntohs(family == AF_INET6 ? ((sockaddr_in6*)&ss)->sin6_port : ((sockaddr_in*)&ss)->sin_port);
@@ -578,43 +581,50 @@ static Sock openListener(int family, const std::string& host, int& port, std::st
     return s;
 }
 
-static void acceptLoop(ServerP sv, std::vector<Sock> socks) {
-    while (!sv->stopping) {
-        fd_set set;
-        FD_ZERO(&set);
-        Sock top = 0;
-        for (Sock s : socks) { FD_SET(s, &set); top = std::max(top, s); }
-        timeval tv{0, 200000};
-        if (select((int)top + 1, &set, nullptr, nullptr, &tv) <= 0) continue;
-        for (Sock l : socks) {
-            if (!FD_ISSET(l, &set)) continue;
+static void acceptLoop(Server& sv, std::vector<Sock> socks) {
+    while (!sv.stopping) {
+        bool ready[2] = {false, false};
+        if (!waitReadable(socks.data(), (int)socks.size(), 200, ready)) continue;
+        for (size_t i = 0; i < socks.size(); ++i) {
+            if (!ready[i]) continue;
             sockaddr_storage from{};
             socklen_t len = sizeof from;
-            Sock c = accept(l, (sockaddr*)&from, &len);
-            if (c == NOSOCK) continue;
-            if (sv->connections >= MAX_CONNECTIONS) {
-                sendAll(c, serialize(errorReply(503, "server busy"), false, false, *sv));
+            Sock c = accept(socks[i], (sockaddr*)&from, &len);
+            if (c == NOSOCK) {                                // perhaps out of file descriptors: do not spin
+                std::this_thread::sleep_for(std::chrono::milliseconds(10));
+                continue;
+            }
+            if (sv.connections >= MAX_CONNECTIONS) {
+                sendAll(c, serialize(errorReply(503, "server busy"), false, false, sv));
                 closeSock(c);
                 continue;
             }
             char ip[64] = "";
             if (from.ss_family == AF_INET6) inet_ntop(AF_INET6, &((sockaddr_in6*)&from)->sin6_addr, ip, sizeof ip);
             else inet_ntop(AF_INET, &((sockaddr_in*)&from)->sin_addr, ip, sizeof ip);
-            ++sv->connections;
+            int one = 1;
+            setsockopt(c, IPPROTO_TCP, TCP_NODELAY, (const char*)&one, sizeof one);
+            ++sv.connections;
             std::string peer = ip;
-            try {
-                spawnThread([sv, c, peer]() mutable {
-                    try { serveConnection(*sv, c, peer); }
-                    catch (std::exception& e) { writeErr(std::string("[http] ") + e.what() + "\n"); }
-                    closeSock(c);
-                    --sv->connections;
-                    LockHeld lock;                            // routes hold script values
-                    sv.reset();
-                }, HANDLER_STACK);
-            } catch (std::exception&) { --sv->connections; closeSock(c); }
+            awaitRequest(c, "", &sv.stopping, [&sv, c, peer](std::string b) { serveConnection(sv, c, peer, std::move(b)); }, [&sv] { --sv.connections; });
         }
     }
     for (Sock s : socks) closeSock(s);
+}
+
+// Each connection is a file, and the usual limit is only 1024 (macOS: 256).
+void allowManyFiles() {
+#ifndef _WIN32
+    rlimit r{};
+    if (getrlimit(RLIMIT_NOFILE, &r)) return;
+    for (rlim_t want : {(rlim_t)MAX_CONNECTIONS + 100, (rlim_t)10240}) {   // macOS refuses more than 10240 by default
+        rlim_t n = r.rlim_max == RLIM_INFINITY ? want : std::min(want, r.rlim_max);
+        if (n <= r.rlim_cur) return;
+        rlimit up = r;
+        up.rlim_cur = n;
+        if (!setrlimit(RLIMIT_NOFILE, &up)) return;
+    }
+#endif
 }
 
 static std::vector<Sock> beginListening(Server& sv, Args& a) {
@@ -633,17 +643,53 @@ static std::vector<Sock> beginListening(Server& sv, Args& a) {
         Sock s6 = openListener(AF_INET6, "::1", p, ignore);
         if (s6 != NOSOCK) socks.push_back(s6);
     }
+    allowManyFiles();
     sv.stopping = false;
     sv.running = true;
+    // Connections may outlive the program's own reference to its server.
+    static auto* started = new std::vector<ServerP>();
+    started->push_back(serverOf(a));
     return socks;
 }
 
 template <int M> static Value routeMethod(Args& a) {
-    static const char* names[] = {"GET", "POST", "PUT", "PATCH", "DELETE", "*"};
+    static const char* names[] = {"GET", "POST", "PUT", "PATCH", "DELETE", "*", "SOCKET"};
     const std::string& p = a.str(0);
     if (p.empty() || p[0] != '/') fail("route '/' il thudanganam (a route must start with '/'): " + p);
     serverOf(a)->routes.push_back({names[M], splitPath(p), a.fn(1)});
     return a.self;
+}
+
+// app.page("/", "client.mang"): a page whose program runs in the browser. It is
+// compiled again when one of its files has changed.
+static Value webPageRoute(Args& a) {
+    struct Compiled { std::string path, html; std::vector<std::pair<std::string, fs::file_time_type>> files; };
+    auto c = std::make_shared<Compiled>();
+    c->path = resolveImport(tl.file ? *tl.file : "", a.str(1));
+    auto build = [c] {
+        WebProgram w = compileWeb(c->path);
+        for (auto& t : w.warnings) writeErr("[page] " + t + "\n");
+        c->html = webPage(c->path, w.script);
+        c->files.clear();
+        std::error_code ec;
+        for (auto& f : w.files) c->files.push_back({f, fs::last_write_time(f, ec)});
+    };
+    build();                                                  // mistakes stop the server from starting
+    Value handler(static_cast<Obj*>(new Native("page", 0, 1, [c, build](Args&) {
+        bool stale = false;
+        std::error_code ec;
+        if (!gBundle) for (auto& f : c->files) stale = stale || fs::last_write_time(f.first, ec) != f.second;
+        Value h = Value::map();
+        h.asMap()->m.set("Content-Type", S("text/html; charset=utf-8"));
+        if (stale) try { build(); } catch (ScriptError& e) {
+            writeErr("[page] " + e.report());
+            return makeResponse(500, S("<!doctype html><meta charset=\"utf-8\"><pre>" + htmlEscape(e.report()) + "</pre>"), h);
+        }
+        return makeResponse(200, S(c->html), h);
+    })));
+    Value args[2] = {a.v[0], handler};
+    Args r{args, 2, a.self, a.name};
+    return routeMethod<0>(r);
 }
 
 // ---------------------------------------------------------------------------
@@ -878,7 +924,8 @@ void initHttp() {
     gResponseClass = nativeClass("Response", {});
     gServerClass = nativeClass("Server", {
         {"get", 2, 2, routeMethod<0>}, {"post", 2, 2, routeMethod<1>}, {"put", 2, 2, routeMethod<2>},
-        {"patch", 2, 2, routeMethod<3>}, {"delete", 2, 2, routeMethod<4>}, {"any", 2, 2, routeMethod<5>},
+        {"patch", 2, 2, routeMethod<3>}, {"delete", 2, 2, routeMethod<4>}, {"any", 2, 2, routeMethod<5>}, {"socket", 2, 2, routeMethod<6>},
+        {"page", 2, 2, webPageRoute},
         {"use", 1, 1, [](Args& a) { serverOf(a)->before.push_back(a.fn(0)); return a.self; }},
         {"static", 2, 2, [](Args& a) { serverOf(a)->statics.push_back({splitPath(a.str(0)), a.str(1)}); return a.self; }},
         {"cors", 0, 1, [](Args& a) { Headers h; addHeader(h, "Origin", a.str(0, "*")); serverOf(a)->cors = h[0].second; return a.self; }},
@@ -888,7 +935,7 @@ void initHttp() {
         {"listen", 1, 2, [](Args& a) {                        // blocks until stop()
             ServerP sv = serverOf(a);
             auto socks = beginListening(*sv, a);
-            { LockReleased r; acceptLoop(sv, socks); }
+            { LockReleased r; acceptLoop(*sv, socks); }
             sv->running = false;
             return Value();
         }},
@@ -897,7 +944,7 @@ void initHttp() {
             auto socks = beginListening(*sv, a);
             addLive(1);
             spawnThread([sv, socks]() mutable {
-                acceptLoop(sv, socks);
+                acceptLoop(*sv, socks);
                 LockHeld lock;
                 sv->running = false;
                 sv.reset();
@@ -905,11 +952,12 @@ void initHttp() {
             }, 1 << 20);
             return N(sv->port);
         }},
-        {"stop", 0, 0, [](Args& a) { serverOf(a)->stopping = true; return Value(); }},
+        {"stop", 0, 0, [](Args& a) { serverOf(a)->stopping = true; wakeWatchers(); return Value(); }},
     });
 
-    ModuleBuilder("http")
-        .fn("server", 0, 0, [](Args&) {
+    ModuleBuilder http("http");
+    initSocket(http);
+    http.fn("server", 0, 0, [](Args&) {
             Ref<Inst> i(new Inst(gServerClass));
             i->native = std::shared_ptr<void>(new ServerP(new Server()), [](void* p) { delete (ServerP*)p; });
             return Value(static_cast<Obj*>(i.p));
@@ -922,7 +970,7 @@ void initHttp() {
         .fn("html", 1, 2, [](Args& a) {
             Value h = Value::map();
             h.asMap()->m.set("Content-Type", S("text/html; charset=utf-8"));
-            return makeResponse((int)a.integer(1, 200), S(a.str(0)), h);
+            return makeResponse((int)a.integer(1, 200), isHtmlNode(a.v[0]) ? a.v[0] : S(a.str(0)), h);
         })
         .fn("redirect", 1, 2, [](Args& a) {
             Value h = Value::map();

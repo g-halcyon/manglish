@@ -1,5 +1,6 @@
 // Command line: run, test, check, build, repl.
 #include "interp.h"
+#include "web.h"
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
@@ -26,6 +27,7 @@ static const char* USAGE =
     "  manglish                          interactive prompt\n"
     "  manglish test [file|folder]       *_test.mang files odikkuka (run tests)\n"
     "  manglish check app.mang           odikkathe parishodhikkuka (syntax and undefined names)\n"
+    "  manglish web app.mang [-o out]    browser-il odikkuka; -o app.html oru file aakkum (run in the browser; -o writes one page)\n"
     "  manglish build app.mang [-o out]  oru ottha executable undakkuka (standalone executable)\n"
     "  manglish --version | --help\n";
 
@@ -120,7 +122,9 @@ static int build(const std::string& exe, const std::vector<std::string>& args) {
         put(body, name.size()); body += name;
         put(body, src.size()); body += src;
         ++count;
-        for (auto& i : findImports(src)) {
+        std::vector<std::string> pages, uses = findImports(src, &pages);
+        uses.insert(uses.end(), pages.begin(), pages.end());
+        for (auto& i : uses) {
             std::string q = resolveImport(p.string(), i);
             if (seen.insert(q).second) todo.push_back(q);
         }
@@ -138,6 +142,39 @@ static int build(const std::string& exe, const std::vector<std::string>& args) {
     f.close();
     if (!f) { writeErr("Ayyo! '" + out + "' ezhuthaan pattilla (cannot write)\n"); return 1; }
     writeOut("Undakki (built): " + out + " — " + std::to_string(count) + " source file(s)\n");
+    return 0;
+}
+
+// manglish web: serve a browser program while it is being written, or save it.
+static int web(const std::vector<std::string>& args) {
+    std::string in, out, port = "8080";
+    for (size_t i = 0; i < args.size(); ++i) {
+        if (args[i] == "-o" && i + 1 < args.size()) out = args[++i];
+        else if (args[i] == "-p" && i + 1 < args.size()) port = args[++i];
+        else in = args[i];
+    }
+    if (in.empty()) { writeErr(USAGE); return 2; }
+    std::string path = absolutePath(in);
+    if (!out.empty()) {
+        WebProgram w = compileWeb(path);
+        for (auto& t : w.warnings) writeErr(t + "\n");
+        bool script = fs::path(out).extension() == ".js";     // for a page of your own
+        std::ofstream f(out, std::ios::binary);
+        f << (script ? w.script : webPage(path, w.script));
+        f.close();
+        if (!f) { writeErr("Ayyo! '" + out + "' ezhuthaan pattilla (cannot write)\n"); return 1; }
+        writeOut("Undakki (built): " + out + " — " + std::to_string(w.files.size()) + " source file(s)\n");
+        return 0;
+    }
+    auto call = [](const Value& o, const char* name, std::vector<Value> v) {
+        Table& t = o.isMap() ? o.asMap()->m : o.asInst()->cls->methods;
+        return callValue(*t.find(name), v.data(), (int)v.size(), &o);
+    };
+    Value* p = prelude().find("akkam");
+    Value n = callValue(*p, {Value::str(port)}), app = call(*prelude().find("http"), "server", {});
+    call(app, "page", {Value::str("/*"), Value::str(path)});
+    writeOut("http://localhost:" + port + " — nirthaan Ctrl+C (press Ctrl+C to stop)\n");
+    call(app, "listen", {n});
     return 0;
 }
 
@@ -179,7 +216,7 @@ static int runProgram(const std::string& path, const std::vector<std::string>& a
 
 static int start(int argc, char** argv) {
     LockHeld lock;
-    initCore(); initData(); initSystem(); initHttp(); initDb(); initGui();
+    initCore(); initData(); initSystem(); initHttp(); initDb(); initGui(); initHtml();
     std::string exe = gExe = selfPath(argv[0]);
     std::vector<std::string> args(argv + 1, argv + argc);
     if (loadBundle(exe)) return runProgram(gBundle->entry, args, dirName(exe));
@@ -193,6 +230,7 @@ static int start(int argc, char** argv) {
     if (!isFile && cmd == "repl") { repl(); return 0; }
     if (!isFile && cmd == "test") return runTests(exe, rest.empty() ? "." : rest[0]);
     if (!isFile && cmd == "build") return build(exe, rest);
+    if (!isFile && cmd == "web") return web(rest);
     if (!isFile && cmd == "check") { if (rest.empty()) { writeErr(USAGE); return 2; } return checkFile(rest[0]); }
     if (!isFile && cmd == "run") { if (rest.empty()) { writeErr(USAGE); return 2; } cmd = rest[0]; rest.erase(rest.begin()); }
     return runProgram(cmd, rest, dirName(absolutePath(cmd)));

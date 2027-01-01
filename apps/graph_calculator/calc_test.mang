@@ -1,0 +1,44 @@
+ithu calc = ulpeduthuka "calc.mang"
+
+cheyyuka value(text) { thirichu calc.answer(calc.compile(text).f) }
+cheyyuka lines(text, span = 10) { thirichu calc.curve(calc.compile(text).f, span) }
+
+test.run("answers", cheyyuka() {
+    ithu cases = {
+        "2+3*4": "14", "(2+3)*4": "20", "10-4-3": "3", "8/4/2": "1", "-3^2": "-9", "2^3^2": "512", "2^-1": "0.5",
+        "0.1+0.2": "0.3", "sin(pi)": "0", "2pi": "6.28318530718", "2(3+4)": "14", "(1+2)(3+4)": "21", "sqrt(16)+abs(-2)": "6",
+        "log(1000)": "3", "ln(e)": "1", "1e3+1": "1001", "1e-3": "0.001", ".5*4": "2", " SIN( 0 ) ": "0", "2 - -3": "5"
+    }
+    oro (q, want ithil cases) { test.equal(q + " = " + value(q), q + " = " + want) }
+})
+
+test.run("mistakes are explained", cheyyuka() {
+    oro (q, want ithil {
+        "": "not finished", "2+": "not finished", "(2": "closing bracket", "2)": "unexpected", "1.2.3": "unexpected", "1 2": "unexpected",
+        "foo(2)": "not understood", "sin 2": "is needed after", "1/0": "division by zero", "sqrt(-1)": "negative",
+        "9^9^9": "no such number", "ln(0)": "no such number", "2$": "unexpected", "$2": "not understood"
+    }) { test.throws(cheyyuka() { value(q) }, want) }
+    test.throws(cheyyuka() { value("(".repeat(300)) }, "too long")
+})
+
+test.run("curves break only where they should", cheyyuka() {
+    test.equal(lines("x^2").length, 1)
+    test.equal(lines("sin(x)").length, 1)
+    test.equal(lines("50x").length, 1)            // steep is not broken
+    test.equal(lines("1/x").length, 2)
+    test.equal(lines("tan(x)").length, 7)         // 6 poles between -10 and 10
+    test.equal(lines("floor(x)", 2.5).length, 5) // the jump from -3 to -2 is out of view
+    test.equal(lines("sqrt(-1-x^2)").length, 0)
+
+    ithu half = lines("sqrt(9-x^2)")              // reaches the axis at both ends
+    test.equal(half.length, 1)
+    test.ok(math.abs(half[0][0][0] + 3) < 0.001 && math.abs(half[0][0][1]) < 0.01)
+})
+
+test.run("the picture is well formed at every zoom", cheyyuka() {
+    oro (span ithil [0.15625, 1, 10, 1280]) {
+        ithu svg = html.render(calc.draw(calc.compile("1/x").f, span))
+        test.ok(svg.contains(`class="curve"`) && svg.contains(`class="axis"`))
+        test.ok(!regex.test("nan|inf|illa", svg))
+    }
+})

@@ -1,0 +1,134 @@
+// WebSockets: server, client and rooms, and many idle connections.
+
+ithu app = http.server()
+ithu room = http.room()
+ithu log = []
+ithu origin = illa
+
+app.use(cheyyuka(req) { engil (req.query.token == "bad") { thirichu http.response(401, {error: "no"}) } })
+app.get("/plain", cheyyuka() { thirichu "ok" })
+app.socket("/echo", cheyyuka(ws) { ws.onMessage(cheyyuka(text) { ws.send(text) }) })
+app.socket("/room/:name", cheyyuka(ws, req) {
+    engil (req.params.name == "closed") { thirichu http.response(403, {error: "closed"}) }
+    room.add(ws)
+    ws.send({welcome: req.params.name, q: req.query.q})
+    ws.onMessage(cheyyuka(text) { room.send(text, ws) })
+    ws.onClose(cheyyuka(code, reason) { log.push([code, reason]) })
+})
+app.socket("/slow", cheyyuka(ws) {
+    ws.onMessage(cheyyuka(text) { engil (text == "wait") { task.sleep(150) }; ws.send(text) })
+})
+app.socket("/bye", cheyyuka(ws) { ws.send("first"); ws.close(4001, "ശരി") })
+app.socket("/crash", cheyyuka(ws) { ws.onMessage(cheyyuka(text) { engil (text == "x") { eriyuka "pani kitti" }; ws.send(text) }) })
+app.socket("/broken", cheyyuka(ws) { eriyuka "pani kitti" })
+
+ithu port = app.start(0)
+ithu base = "ws://127.0.0.1:${port}"
+
+// Waits until f() is true, for at most ten seconds
+cheyyuka until(f) {
+    oro (i ithil range(2000)) { engil (f()) { thirichu sheri }; task.sleep(5) }
+    eriyuka "samayam kazhinju (timed out)"
+}
+cheyyuka open(path) {
+    puthiya got = []
+    puthiya ws = http.socket(base + path)
+    ws.onMessage(cheyyuka(text) { got.push(text) })
+    thirichu {ws, got}
+}
+
+test.run("messages come back unchanged and in order", cheyyuka() {
+    puthiya a = open("/echo")
+    puthiya sent = ["", "hello", "ശരി 🌴", "x".repeat(125), "x".repeat(126), "y".repeat(65535), "z".repeat(65536), "w".repeat(1000000)]
+    oro (s ithil sent) { test.ok(a.ws.send(s)) }
+    oro (i ithil range(500)) { a.ws.send("n${i}") }
+    until(cheyyuka() { thirichu a.got.length >= sent.length + 500 })
+    test.equal(a.got.slice(0, sent.length).map(cheyyuka(s) { thirichu s.length }), sent.map(cheyyuka(s) { thirichu s.length }))
+    test.equal(a.got[2], sent[2])
+    test.equal(a.got.slice(sent.length), range(500).map(cheyyuka(i) { thirichu "n${i}" }))
+    a.ws.close()
+    test.equal(a.ws.send("late"), thetu)
+    test.throws(cheyyuka() { http.socket(base + "/echo").send(chr(200)) }, "must be text")
+})
+
+test.run("rooms", cheyyuka() {
+    puthiya a = open("/room/one?q=1")
+    puthiya b = open("/room/two")
+    puthiya c = open("/room/three")
+    until(cheyyuka() { thirichu a.got.length && b.got.length && c.got.length })
+    test.equal(json.parse(a.got[0]), {welcome: "one", q: "1"})
+    test.equal(room.count(), 3)
+    a.ws.send("hi")
+    until(cheyyuka() { thirichu b.got.length == 2 && c.got.length == 2 })
+    test.equal([a.got.length, b.got[1]], [1, "hi"])
+    test.equal(room.send({all: 1}), 3)
+    until(cheyyuka() { thirichu a.got.length == 2 })
+    test.equal(a.got[1], `{"all":1}`)
+    c.ws.close(4000, "done")
+    until(cheyyuka() { thirichu room.count() == 2 })
+    test.equal(log, [[4000, "done"]])
+    a.ws.close()
+    b.ws.close()
+    until(cheyyuka() { thirichu room.count() == 0 })
+})
+
+test.run("closing", cheyyuka() {
+    puthiya a = open("/bye")
+    puthiya end = []
+    a.ws.onClose(cheyyuka(code, reason) { end.push(code, reason) })
+    until(cheyyuka() { thirichu end })
+    test.equal([a.got, end, a.ws.open()], [["first"], [4001, "ശരി"], thetu])
+    a.ws.onClose(cheyyuka(code) { end.push("late", code) })       // it is already closed
+    until(cheyyuka() { thirichu end.length == 4 })
+})
+
+test.run("a waiting handler holds up only its own socket", cheyyuka() {
+    puthiya a = open("/slow")
+    puthiya b = open("/slow")
+    a.ws.send("wait")
+    a.ws.send("second")
+    b.ws.send("quick")
+    until(cheyyuka() { thirichu b.got })
+    test.equal(a.got, [])
+    until(cheyyuka() { thirichu a.got.length == 2 })
+    test.equal(a.got, ["wait", "second"])
+    a.ws.close()
+    b.ws.close()
+})
+
+test.run("refused and failing connections", cheyyuka() {
+    test.throws(cheyyuka() { http.socket(base + "/missing") }, "404")
+    test.throws(cheyyuka() { http.socket(base + "/plain") }, "405")
+    test.throws(cheyyuka() { http.socket(base + "/room/closed") }, "403")
+    test.throws(cheyyuka() { http.socket(base + "/echo?token=bad") }, "401")
+    test.throws(cheyyuka() { http.socket(base + "/broken") }, "500")
+    test.throws(cheyyuka() { http.socket("ws://127.0.0.1:1/") }, "cannot connect")
+    test.throws(cheyyuka() { http.socket("wss://example.com/") }, "must start with ws://")
+    test.equal(room.count(), 0)
+    // other sites may not use a visitor's cookies, unless the program allows it
+    test.throws(cheyyuka() { http.socket(base + "/echo", {headers: {Origin: "https://evil.example"}}) }, "403")
+    http.socket(base + "/echo", {headers: {Origin: "http://127.0.0.1:${port}"}}).close()
+    app.cors("https://friend.example")
+    http.socket(base + "/echo", {headers: {Origin: "https://friend.example"}}).close()
+    test.throws(cheyyuka() { http.socket(base + "/echo", {headers: {Origin: "https://evil.example"}}) }, "403")
+    puthiya a = open("/crash")                    // an error in a handler is logged, the socket goes on
+    a.ws.send("x")
+    a.ws.send("still here")
+    until(cheyyuka() { thirichu a.got })
+    test.equal(a.got, ["still here"])
+    a.ws.close()
+})
+
+test.run("many connections at once", cheyyuka() {
+    puthiya n = 300
+    puthiya all = []
+    task.all(range(10).map(cheyyuka(k) { thirichu cheyyuka() { oro (i ithil range(n / 10)) { all.push(open("/room/many")) } } }))
+    until(cheyyuka() { thirichu room.count() == n })
+    test.equal(room.send("to all"), n)
+    until(cheyyuka() { thirichu all.every(cheyyuka(c) { thirichu c.got.length == 2 }) })
+    test.equal(http.get("http://127.0.0.1:${port}/plain").body, "ok")
+    puthiya closed = 0
+    oro (c ithil all) { c.ws.onClose(cheyyuka(code) { engil (code == 1001) { closed += 1 } }) }
+    app.stop()                                    // tells everybody goodbye
+    until(cheyyuka() { thirichu closed == n })
+})

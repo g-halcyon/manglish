@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/g-halcyon/manglish/actions/workflows/ci.yml/badge.svg)](https://github.com/g-halcyon/manglish/actions/workflows/ci.yml)
 
-**A Malayalam-flavoured programming language for real programs: web backends,
+**A Malayalam-flavoured programming language for real programs: whole web apps,
 command-line tools and desktop apps. With time-travelling variables.**
 
 ```mang
@@ -28,9 +28,30 @@ That is a complete JSON API with a database. Nothing to install, no packages
 to download: the HTTP server, SQLite, JSON, password hashing, tests and a
 bundler that produces one executable are all part of the language.
 
+The page is written in Manglish too, without HTML files or JavaScript. The
+server sends it with `app.page("/", "client.mang")`:
+
+```mang
+ithu notes = http.get("/notes").json
+
+cheyyuka add(e) {
+    http.post("/notes", {text: e.data.text})
+    notes = http.get("/notes").json
+}
+
+page.show(cheyyuka() {
+    thirichu html.main(
+        html.form({onSubmit: add}, html.input({name: "text"}), html.button("Add")),
+        html.ul(notes.map(cheyyuka(n) { thirichu html.li({key: n.id}, n.text) })))
+})
+```
+
 Keywords follow Malayalam words: `ithu` ("this") assigns, `kanikkuka` ("show")
 prints, `engil` ("if") branches, `thirichu` ("return") returns. Even the error
 messages are bilingual: `Ayyo! Line 3: poojyam kondu harikkaruth (division by zero)`.
+
+**Try it in your browser:** a [chat](https://g-halcyon.github.io/manglish/) (preview without a server)
+and a [graph calculator](https://g-halcyon.github.io/manglish/calculator.html), both written in Manglish.
 
 ## ✨ What makes it different
 
@@ -57,12 +78,18 @@ the language to C++, and CI checks that its output matches the interpreter's.
 
 | | |
 |---|---|
-| **Backends** | routing, JSON, cookies, uploads, static files, CORS, signed sessions, SQLite with transactions. Start with the [backend guide](docs/backend-guide.md) |
+| **Backends** | routing, JSON, WebSockets, cookies, uploads, static files, CORS, signed sessions, SQLite with transactions. Start with the [backend guide](docs/backend-guide.md) |
+| **Web pages** | interactive pages that run in the browser, from a small counter to a full app, also as one HTML file. Start with the [web app guide](docs/web-guide.md) |
 | **Tools** | files, processes, HTTP client, regular expressions, background tasks. `manglish build` turns a program into one executable |
 | **Desktop apps** | `janala_*` windows, buttons and text boxes (Windows), as in the [GUI calculator](apps/calculator_gui.mang) |
 
 A full example is the [todo server](apps/todo_server/main.mang): accounts,
-sessions, a database, a web page and end-to-end tests, all in Manglish.
+sessions, a database, the page in the browser and end-to-end tests, all in
+Manglish. The [graph calculator](apps/graph_calculator/client.mang) is a page that
+needs no server.
+
+The [chat](apps/chat/README.md) holds 10,000 people at once. A load test, also in
+Manglish, proves it on GitHub's computers for every change.
 
 ```mang
 vargam Mrugam {
@@ -103,6 +130,7 @@ Then try:
 manglish                                  # interactive prompt
 manglish examples/timetravel.mang         # time travel
 manglish apps/todo_server/main.mang       # the todo server, on localhost:8080
+manglish web apps/graph_calculator/client.mang   # a page, on localhost:8080
 manglish test .                           # run all tests
 manglish build app.mang -o app            # make a standalone executable
 ```
@@ -115,14 +143,15 @@ manglish build app.mang -o app            # make a standalone executable
 | [Language reference](docs/language-reference.md) | every keyword, operator and rule |
 | [Standard library](docs/standard-library.md) | every function and module |
 | [Backend guide](docs/backend-guide.md) | from a first route to deployment |
+| [Web app guide](docs/web-guide.md) | pages in the browser without JavaScript |
 | [Time travel](docs/time-travel.md) | the feature no other language has |
 | [Internals](docs/architecture.md) | how the runtime works |
-| [Changelog](CHANGELOG.md) | what is new in 3.0, and what may affect older programs |
+| [Changelog](CHANGELOG.md) | what is new, and what may affect older programs |
 
 ## ⚠️ Know the limits
 
 Manglish is young. The server has no HTTPS of its own (put it behind a proxy),
-no WebSockets, and no database driver besides SQLite. Manglish code runs on one
+and no database driver besides SQLite. Manglish code runs on one
 core at a time, GUI windows are Windows-only, and there is no package manager.
 
 ## 🤝 Contributing

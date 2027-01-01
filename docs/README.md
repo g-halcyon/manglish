@@ -8,6 +8,7 @@
 | [language-reference.md](language-reference.md) | Every keyword, operator and syntax rule |
 | [standard-library.md](standard-library.md) | Every builtin function, method and module |
 | [backend-guide.md](backend-guide.md) | Building and deploying an HTTP API |
+| [web-guide.md](web-guide.md) | Web apps: pages in the browser without JavaScript |
 | [time-travel.md](time-travel.md) | Kaala Sanchari, the time-travelling variables |
 | [features.md](features.md) | A quick tour with examples |
 

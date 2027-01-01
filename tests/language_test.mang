@@ -283,8 +283,8 @@ test.run("deep recursion is an error, not a crash", cheyyuka() {
     cheyyuka down(n) { thirichu down(n + 1) + 1 }
     test.throws(cheyyuka() { down(0) }, "stack overflow")
     cheyyuka depth(n) { thirichu n == 0 ? 0 : 1 + depth(n - 1) }
-    // sanitizer builds have a smaller stack and several times larger frames
-    ithu levels = os.env("SANITIZED") ? 2000 : 20000
+    // browsers and sanitizer builds have less stack
+    ithu levels = os.env("SANITIZED") || os.platform == "browser" ? 2000 : 20000
     test.equal(depth(levels), levels)
 })
 

@@ -1,6 +1,7 @@
 // The evaluator: walks the resolved AST. See interp.h for the threading model.
 #include "interp.h"
 #include "syntax.h"
+#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <condition_variable>
@@ -67,19 +68,35 @@ void quit(int code) {
     std::_Exit(code);
 }
 
-LockHeld::LockHeld() : took(!tl.holdsLock) { if (took) { gLock.lock(); tl.holdsLock = true; } }
+static std::atomic<int> gWaiting{0};                          // threads that want the lock
+static void takeLock() {
+    if (!gLock.try_lock()) { ++gWaiting; gLock.lock(); --gWaiting; }
+    tl.holdsLock = true;
+}
+void offerLock() {
+    int n = gWaiting;
+    if (!n) return;
+    tl.holdsLock = false;
+    gLock.unlock();                                           // the mutex is not fair: wait until somebody has it
+    for (int i = 0; i < 1000 && gWaiting >= n; ++i) std::this_thread::yield();
+    takeLock();
+}
+LockHeld::LockHeld() : took(!tl.holdsLock) { if (took) takeLock(); }
 LockHeld::~LockHeld() { if (took) { tl.holdsLock = false; gLock.unlock(); } }
-LockReleased::LockReleased() { flushOut(); tl.holdsLock = false; gLock.unlock(); }
-LockReleased::~LockReleased() { gLock.lock(); tl.holdsLock = true; }
+LockReleased::LockReleased() { flushOut(); if (tl.onBlock) tl.onBlock(true); tl.holdsLock = false; gLock.unlock(); }
+LockReleased::~LockReleased() { takeLock(); if (tl.onBlock) tl.onBlock(false); }
 
 void waitUntil(const std::function<bool()>& ready) {
     flushOut();
+    if (tl.onBlock) tl.onBlock(true);
     std::unique_lock<std::mutex> l(gLock, std::adopt_lock);
     while (!ready()) { tl.holdsLock = false; gCond.wait(l); tl.holdsLock = true; }
     l.release();
+    if (tl.onBlock) tl.onBlock(false);
 }
 bool waitFor(const std::function<bool()>& ready, double ms) {
     flushOut();
+    if (tl.onBlock) tl.onBlock(true);
     auto until = std::chrono::steady_clock::now() + std::chrono::microseconds((long long)(ms * 1000));
     std::unique_lock<std::mutex> l(gLock, std::adopt_lock);
     bool ok;
@@ -90,6 +107,7 @@ bool waitFor(const std::function<bool()>& ready, double ms) {
         if (r == std::cv_status::timeout) { ok = ready(); break; }
     }
     l.release();
+    if (tl.onBlock) tl.onBlock(false);
     return ok;
 }
 void notifyAll() { gCond.notify_all(); }
@@ -935,14 +953,18 @@ std::string loadSource(const std::string& path) {
     ss << f.rdbuf();
     return ss.str();
 }
-std::vector<std::string> findImports(const std::string& src) {
-    std::vector<std::string> out;
+std::vector<std::string> findImports(const std::string& src, std::vector<std::string>* webPages) {
+    std::vector<std::string> out, pages;
     auto toks = lex(src);
     for (size_t i = 0; i + 1 < toks.size(); ++i) {
+        // app.page("/", "client.mang") needs its file too
+        if (i + 5 < toks.size() && toks[i].type == Tok::Op && toks[i].text == "." && toks[i + 1].text == "page" && toks[i + 2].type == Tok::LParen &&
+            toks[i + 3].type == Tok::Str && toks[i + 4].type == Tok::Comma && toks[i + 5].type == Tok::Str) pages.push_back(toks[i + 5].text);
         if (toks[i].type != Tok::Kw || toks[i].text != "ulpeduthuka") continue;
         size_t k = toks[i + 1].type == Tok::LParen ? i + 2 : i + 1;
         if (k < toks.size() && toks[k].type == Tok::Str) out.push_back(toks[k].text);
     }
+    if (webPages) *webPages = pages;
     return out;
 }
 

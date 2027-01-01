@@ -1,0 +1,30 @@
+// Prints values that C and JavaScript treat differently unless care is taken;
+// web_test.mang compares the two outputs.
+ithu seed = 12345
+cheyyuka rnd() { seed = (seed * 1103515245 + 12345) % 2147483648; thirichu seed / 2147483648 }
+oro (i ithil range(3000)) {
+    ithu e = math.floor(rnd() * 44) - 22
+    ithu x = (rnd() - 0.5) * math.pow(10, e)
+    engil (i % 5 == 0) { ithu x = math.round(x * 8) / 8 }
+    engil (i % 7 == 0) { ithu x = math.floor(rnd() * 2000) / 16 }
+    ithu d = math.floor(rnd() * 8)
+    kanikkuka [x, x.fixed(d), math.round(x, d), x % 7, -x, math.round(x), vakku(x) + "|", json.stringify([x])]
+}
+oro (x ithil [0, -0.0, 0 * -1, 1e15, 1e16, 123456789012345680, 1e21, 1e22, 1e-5, 0.0001, 5e-324, 1.7976931348623157e308, 1e308 * 10, 2.5, 0.5, 1.5, -2.5, 0.125, 1e100]) {
+    kanikkuka [x, x.fixed(0), x.fixed(1), x.fixed(2), x.fixed(20), math.round(x), math.round(x, 3)]
+}
+oro (s ithil ["12", " 12 ", "1e3", "0x1F", "-0x10", "1.", ".5", ".", "", "+5", "--5", "1e", "12abc", "inf", "nan", "1_0", "0x", "1e400"]) {
+    kanikkuka [s, s.toNumber(), akkam(s, "no")]
+}
+oro (s ithil ["മലയാളം text", "a\u{A0}b", "ഠ x", "é É", "\t x \n"]) {
+    kanikkuka [s.length, s.upper(), s.lower(), s.trim(), s.chars(), s.slice(1, -1).length, regex.matchAll(`\s`, s).length, regex.replace(`[\s]+`, s, "_"), regex.matchAll(`\S+`, s).length, json.stringify(s), json.parse(json.stringify(s)) == s, s.escapeHtml(), s.padStart(30, "*ം").length, http.encode(s), http.decode(http.encode(s)) == s]
+}
+oro (ms ithil [-141868800000, -2208988800000, 0, 1, 999, -1, 951825600500, 1767225600000, 253402300799999, -62135596800000]) { kanikkuka [time.iso(ms), time.parse(time.iso(ms)), ms < 0 || time.parts(ms), ms < 0 || time.format(ms, "DD/MM/YYYY HH:mm:ss.SSS")] }
+oro (t ithil ["2026-1-1", "2026-13-01", "2024-02-29", "2023-02-29", "2026-01-01T24:00", "2026-01-01T10:20:30+0530", "2026-01-01 10:20", "2026-01-01T10:20:30.", "2026-01-01T10:20:30.1239Z", "2026-01-01T10:20-08", "x"]) {
+    shramikkuka { kanikkuka time.parse(t) } pidikkuka (e) { kanikkuka e.message }
+}
+oro (j ithil [`{"a":1,"a":2,"2":3,"1":4}`, `"\ud800"`, `"\u12"`, `[1 2]`, `{"a":}`, `1.`, `-`, `1e5`, `-0`, `"a\x"`, `tru`, `[[[]]]`, `"a`, `{"a":1,}`, ` [ ] `, `1e+`, `.5`, "\"\n\"", `"\\" "`, `"\\u00e9 \\\" x"`, `"\u00e9\\u0d05"`]) {
+    shramikkuka { kanikkuka json.parse(j) } pidikkuka (e) { kanikkuka e.message }
+}
+kanikkuka json.stringify({a: [], b: {}, c: [1, {d: illa}], "k\n": "\u{1}\u{7f}/", e: 1e400}, 2)
+kanikkuka html.render([html.div({class: "a\"b", hidden: sheri, x: thetu, style: {color: "red", margin: 0}}, "a<b", 1, illa, [html.br(), html.b("ഠ")]), html.raw("<i>"), html.style("a > b"), html.svg({viewBox: "0 0 1 1"}, html.path({d: "M0"}))])

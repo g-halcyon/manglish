@@ -4,7 +4,7 @@
 //
 // Run:    manglish apps/todo_server/main.mang      then open http://localhost:8080
 // Test:   manglish test apps/todo_server
-// Build:  manglish build apps/todo_server/main.mang -o todo     (ship with public/)
+// Build:  manglish build apps/todo_server/main.mang -o todo
 //
 // Settings (environment variables):
 //   PORT            port to listen on                       (8080)

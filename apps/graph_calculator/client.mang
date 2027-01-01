@@ -1,0 +1,91 @@
+// ============================================================================
+// Graph calculator: "2+3*4" gives the answer, "sin(x)" draws the curve.
+// This program runs in the browser. There is no HTML or JavaScript to write.
+//
+// Run:    manglish web apps/graph_calculator/client.mang
+// Save:   manglish web apps/graph_calculator/client.mang -o calc.html
+//         One file that works anywhere, even without a server.
+// Test:   manglish test apps/graph_calculator
+// ============================================================================
+ithu calc = ulpeduthuka "calc.mang"
+
+ithu span = 10              // the graph shows x from -span to span
+ithu shown = "sin(x)"       // the expression on the screen
+
+cheyyuka go() { shown = page.find("#q").get("value") }
+
+// Types into the box where the cursor is, like a keyboard would
+cheyyuka type(text) {
+    puthiya q = page.find("#q")
+    q.call("setRangeText", text, q.get("selectionStart"), q.get("selectionEnd"), "end")
+}
+cheyyuka erase() {
+    puthiya q = page.find("#q")
+    puthiya at = q.get("selectionStart")
+    engil (at == q.get("selectionEnd") && at > 0) { q.set("selectionStart", at - 1) }
+    type("")
+}
+cheyyuka clear() {
+    page.find("#q").set("value", "")
+    shown = ""
+}
+
+ithu actions = {"=": go, "⌫": erase, C: clear}
+ithu inserts = {"√": "sqrt(", "π": "pi", "×": "*", "÷": "/", "−": "-", sin: "sin(", cos: "cos(", tan: "tan(", ln: "ln("}
+ithu names = {"⌫": "Delete", C: "Clear", "√": "Square root"}
+
+cheyyuka key(k) {
+    thirichu html.button({
+        class: k == "=" ? "go" : regex.test(`^[0-9.]$`, k) ? "n" : "",
+        "aria-label": names[k],
+        onClick: actions[k] ?? cheyyuka() { type(inserts[k] ?? k) }
+    }, k)
+}
+
+cheyyuka screen() {
+    engil (shown.trim() == "") { thirichu illa }
+    shramikkuka {
+        puthiya c = calc.compile(shown)
+        engil (!c.usesX) { thirichu html.p(calc.answer(c.f)) }
+        thirichu [
+            calc.draw(c.f, span),
+            html.div({id: "zoom"},
+                html.button({"aria-label": "Zoom out", onClick: cheyyuka() { span = math.min(span * 2, 1280) }}, "−"),
+                html.button({"aria-label": "Zoom in", onClick: cheyyuka() { span = math.max(span / 2, 0.15625) }}, "+"))
+        ]
+    } pidikkuka (e) {
+        thirichu html.p({class: "bad"}, e.message)
+    }
+}
+
+page.title("Kanakku - Manglish graph calculator")
+page.css(`
+* { box-sizing: border-box; margin: 0 }
+body { min-height: 100vh; display: grid; place-items: center; padding: 16px; background: #e9eee9; color: #17251d; font: 17px system-ui, sans-serif }
+main { width: 100%; max-width: 460px; padding: 16px; border-radius: 18px; background: #1f3a2d }
+#screen { position: relative; aspect-ratio: 8 / 5; border-radius: 10px; overflow: hidden; background: #f7faf5; display: grid; align-items: center }
+#screen svg { display: block; width: 100%; height: 100% }
+#screen p { padding: 16px; text-align: right; overflow-wrap: anywhere; font-size: 42px; font-variant-numeric: tabular-nums }
+#screen p.bad { font-size: 18px; text-align: left; color: #a3271b }
+.grid { stroke: #dbe5da } .axis { stroke: #7d9484 }
+.curve { fill: none; stroke: #c8452d; stroke-width: 3.5; stroke-linejoin: round }
+text { fill: #5a6f61; font-size: 16px }
+#zoom { position: absolute; right: 8px; top: 8px; display: flex; gap: 6px }
+#zoom button { width: 36px; height: 36px; padding: 0; background: #1f3a2d; color: #fff }
+input { width: 100%; margin: 12px 0; padding: 12px; border: 0; border-radius: 10px; font: 22px ui-monospace, Consolas, monospace; background: #fff; color: inherit }
+#keys { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px }
+button { padding: 12px 0; border: 0; border-radius: 10px; font: inherit; cursor: pointer; background: #33553f; color: #fff }
+button.n { background: #f7faf5; color: #17251d }
+button.go { grid-column: span 2; background: #f2b632; color: #17251d; font-weight: 600 }
+button:hover { filter: brightness(1.1) }
+:focus-visible { outline: 3px solid #f2b632; outline-offset: 2px }
+`)
+
+page.show(cheyyuka() {
+    thirichu html.main(
+        html.div({id: "screen", "aria-live": "polite"}, screen()),
+        html.input({id: "q", maxlength: 200, "aria-label": "Expression", autocomplete: "off", autocapitalize: "off", spellcheck: "false",
+                    onKeydown: cheyyuka(e) { engil (e.key == "Enter") { go() } }}),
+        html.div({id: "keys"}, "x ( ) ⌫ C sin cos tan √ ^ 7 8 9 ÷ π 4 5 6 × ln 1 2 3 − e 0 . + =".split(" ").map(key)))
+})
+page.find("#q").set("value", shown)
