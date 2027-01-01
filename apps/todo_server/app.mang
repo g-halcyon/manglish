@@ -1,0 +1,87 @@
+// The HTTP API: builds the server, but does not start it (see main.mang).
+
+sthiram SESSION_SECONDS = 7 * 24 * 60 * 60
+
+cheyyuka _problem(status, message) { thirichu http.response(status, {error: message}) }
+
+// The JSON body when it is an object; anything else counts as empty.
+cheyyuka _body(req) { thirichu tharam(req.json) == "nighandu" ? req.json : {} }
+
+// "  Buy milk " -> "Buy milk"; illa when it is not usable
+cheyyuka _title(v) {
+    engil (tharam(v) != "vakku") { thirichu illa }
+    ithu t = v.trim()
+    thirichu t == "" || t.length > 500 ? illa : t
+}
+
+cheyyuka create(store, secret, secureCookies = thetu) {
+    ithu app = http.server()
+
+    cheyyuka signedIn(user, status) {
+        ithu token = crypto.signToken({user: user.id}, secret, SESSION_SECONDS)
+        ithu cookie = http.cookie("session", token, {maxAge: SESSION_SECONDS, secure: secureCookies})
+        thirichu http.response(status, {id: user.id, email: user.email}, {"Set-Cookie": cookie})
+    }
+
+    // Wraps a handler so that it only runs for signed-in users.
+    cheyyuka private(handler) {
+        thirichu cheyyuka(req) {
+            ithu claims = crypto.verifyToken(req.cookies.session ?? "", secret)
+            ithu user = claims ? store.userById(claims.user) : illa
+            engil (!user) { thirichu _problem(401, "please sign in") }
+            thirichu handler(req, user)
+        }
+    }
+
+    app.post("/api/register", cheyyuka(req) {
+        ithu email = _body(req).email
+        ithu password = _body(req).password
+        engil (tharam(email) != "vakku" || !regex.test(`^[^@\s]{1,64}@[^@\s]{1,190}$`, email)) {
+            thirichu _problem(400, "a valid email is required")
+        }
+        engil (tharam(password) != "vakku" || password.length < 8 || password.length > 200) {
+            thirichu _problem(400, "the password must have 8 to 200 characters")
+        }
+        ithu user = store.addUser(email.lower(), password)
+        thirichu user ? signedIn(user, 201) : _problem(409, "that email is already registered")
+    })
+
+    app.post("/api/login", cheyyuka(req) {
+        ithu email = _body(req).email
+        ithu password = _body(req).password
+        engil (tharam(email) == "vakku" && tharam(password) == "vakku") {
+            ithu user = store.userByEmail(email.lower())
+            engil (user && crypto.verifyPassword(password, user.password)) { thirichu signedIn(user, 200) }
+        }
+        thirichu _problem(401, "wrong email or password")
+    })
+
+    app.post("/api/logout", cheyyuka(req) {
+        thirichu http.response(204, illa, {"Set-Cookie": http.cookie("session", "", {maxAge: 0, secure: secureCookies})})
+    })
+
+    app.get("/api/me", private(cheyyuka(req, user) { thirichu user }))
+
+    app.get("/api/todos", private(cheyyuka(req, user) { thirichu store.todos(user.id) }))
+
+    app.post("/api/todos", private(cheyyuka(req, user) {
+        ithu title = _title(_body(req).title)
+        thirichu title ? http.response(201, store.addTodo(user.id, title)) : _problem(400, "a title is required")
+    }))
+
+    app.patch("/api/todos/:id", private(cheyyuka(req, user) {
+        ithu todo = store.todo(user.id, req.params.id)
+        engil (!todo) { thirichu _problem(404, "no such todo") }
+        ithu title = _title(_body(req).title ?? todo.title)
+        ithu done = _body(req).done ?? todo.done
+        engil (!title || tharam(done) != "sathyam") { thirichu _problem(400, "title must be text, done must be true or false") }
+        thirichu store.updateTodo(user.id, todo.id, title, done)
+    }))
+
+    app.delete("/api/todos/:id", private(cheyyuka(req, user) {
+        thirichu store.removeTodo(user.id, req.params.id) ? illa : _problem(404, "no such todo")
+    }))
+
+    app.static("/", file.join(os.dir, "public"))
+    thirichu app
+}

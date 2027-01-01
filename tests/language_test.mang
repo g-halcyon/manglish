@@ -1,0 +1,315 @@
+// Core language behaviour.  Run:  manglish test tests
+
+test.run("arithmetic and precedence", cheyyuka() {
+    test.equal(2 + 3 * (4 - 1), 11)
+    test.equal(7 % 3, 1)
+    test.equal(-2 * -3, 6)
+    test.equal(0x1F + 1e3, 1031)
+    test.equal(vakku(0.1 + 0.2), "0.30000000000000004")
+    test.equal(vakku(12345.67), "12345.67")
+    test.throws(cheyyuka() { thirichu 1 / 0 }, "division by zero")
+    test.throws(cheyyuka() { thirichu "a" * 2 }, "numeric operands")
+})
+
+test.run("strings, interpolation and raw strings", cheyyuka() {
+    ithu peru = "Anu"
+    ithu m = {"k": [1, 2]}
+    test.equal("Hi ${peru}, ${1 + 1} ${m["k"][1]}", "Hi Anu, 2 2")
+    test.equal("${"nested ${peru}"}!", "nested Anu!")
+    test.equal("\${peru}", "$" + "{peru}")
+    test.equal(`raw \d ${peru}`, "raw \\d Anu")
+    test.equal("\u{0D05}", "അ")
+    test.equal("മലയാളം".chars().length, 6)
+    test.equal("a,b,,c".split(","), ["a", "b", "", "c"])
+    test.equal("  x ".trim() + "|", "x|")
+    test.equal("banana".replace("an", "AN"), "bANANa")
+    test.equal("hello".slice(1, -1), "ell")
+    test.equal("7".padStart(3, "0"), "007")
+    test.equal("<a href='x'>".escapeHtml(), "&lt;a href=&#39;x&#39;&gt;")
+    test.equal(3.14159.fixed(2), "3.14")
+    test.equal("abc".contains("bc") && "abc".startsWith("ab") && "abc".endsWith("bc"), sheri)
+    test.equal("one\r\ntwo\n".lines(), ["one", "two"])
+})
+
+test.run("maps keep order and grow", cheyyuka() {
+    ithu m = {b: 1, a: 2, "with space": 3, [1 + 1]: 4}
+    test.equal(keys(m), ["b", "a", "with space", "2"])
+    test.equal(m.b + m["a"] + m[2], 7)
+    test.equal(m.nothing, illa)
+    m.c = 5
+    m.c += 1
+    test.equal(m.c, 6)
+    test.ok(has(m, "c"))
+    test.ok(remove(m, "b"))
+    test.ok(!remove(m, "b"))
+    test.equal(keys(m), ["a", "with space", "2", "c"])
+    ithu big = {}
+    oro (i ithil range(1000)) { big["k${i}"] = i }
+    oro (i ithil range(0, 1000, 2)) { remove(big, "k${i}") }
+    test.equal(neelam(big), 500)
+    test.equal(big.k999, 999)
+    test.equal(big.k998, illa)
+    big.k998 = "back"
+    test.equal(keys(big)[500], "k998")
+    ithu x = 1
+    test.equal({x, ...{y: 2}}, {y: 2, x: 1})
+})
+
+test.run("arrays", cheyyuka() {
+    ithu a = [3, 1, 2]
+    test.equal(a.sort(), [1, 2, 3])
+    test.equal(a, [3, 1, 2])
+    test.equal(a.sort(cheyyuka(x, y) { thirichu y - x }), [3, 2, 1])
+    test.equal(a.map(cheyyuka(x) { thirichu x * 2 }).filter(cheyyuka(x) { thirichu x > 2 }), [6, 4])
+    test.equal(a.map(cheyyuka(x, i) { thirichu i }), [0, 1, 2])
+    test.equal(a.reduce(cheyyuka(s, x) { thirichu s + x }, 0), a.sum())
+    test.equal(a.find(cheyyuka(x) { thirichu x < 3 }), 1)
+    test.equal(a.find(cheyyuka(x) { thirichu x > 30 }), illa)
+    a.push(4, 5)
+    test.equal([a.pop(), a.shift(), a.length], [5, 3, 3])
+    a.insert(1, "x")
+    test.equal(a.removeAt(1), "x")
+    test.equal(a.slice(-2), [2, 4])
+    test.equal([1, 2] + [3], [1, 2, 3])
+    test.equal(["a", "b"].join("-"), "a-b")
+    ithu grid = [[1, 2], [3, 4]]
+    grid[1][0] = 9
+    ithu grid[0][1] += 10
+    test.equal(grid, [[1, 12], [9, 4]])
+    test.throws(cheyyuka() { thirichu a[99] }, "out of range")
+    test.throws(cheyyuka() { thirichu a[0 - 1] }, "out of range")
+})
+
+test.run("sort is stable", cheyyuka() {
+    ithu rows = range(50).map(cheyyuka(i) { thirichu {k: i % 3, i: i} })
+    ithu s = rows.sort(cheyyuka(a, b) { thirichu a.k - b.k })
+    oro (i ithil range(1, 50)) {
+        test.ok(s[i - 1].k < s[i].k || (s[i - 1].k == s[i].k && s[i - 1].i < s[i].i))
+    }
+})
+
+test.run("loops", cheyyuka() {
+    ithu out = []
+    oro (x ithil [1, 2, 3, 4, 5]) {
+        engil (x == 2) { thodaruka }
+        engil (x == 5) { avasanipikkuka }
+        out.push(x)
+    }
+    oro (i, x ithil ["a", "b"]) { out.push("${i}${x}") }
+    oro (k, v ithil {p: 1}) { out.push(k + v) }
+    oro (ch ithil "അb") { out.push(ch) }
+    test.equal(out, [1, 3, 4, "0a", "1b", "p1", "അ", "b"])
+    ithu n = 0
+    vare (sheri) {
+        n += 1
+        oro (q ithil [1, 2]) { avasanipikkuka }
+        engil (n > 3) { avasanipikkuka }
+    }
+    test.equal(n, 4)
+})
+
+test.run("a map can be edited while looping over it", cheyyuka() {
+    ithu m = {a: 1, b: 2, c: 3}
+    oro (k ithil m) {
+        remove(m, "b")
+        m[k + k] = 0
+    }
+    test.equal(keys(m), ["a", "c", "aa", "cc"])
+})
+
+test.run("functions: closures, defaults, rest", cheyyuka() {
+    cheyyuka counter() {
+        puthiya n = 0
+        thirichu cheyyuka() { n += 1; thirichu n }
+    }
+    ithu a = counter()
+    ithu b = counter()
+    a(); a()
+    test.equal([a(), b()], [3, 1])
+
+    ithu fns = []
+    oro (i ithil range(3)) { fns.push(cheyyuka() { thirichu i }) }
+    test.equal(fns.map(cheyyuka(f) { thirichu f() }), [0, 1, 2])
+
+    cheyyuka greet(name, hi = "Hi", ...more) { thirichu "${hi} ${name} ${more.length}" }
+    test.equal(greet("A"), "Hi A 0")
+    test.equal(greet("A", "Yo", 1, 2), "Yo A 2")
+    test.throws(cheyyuka() { greet() }, "wrong number of arguments")
+
+    cheyyuka even(n) { thirichu n == 0 ? sheri : odd(n - 1) }
+    cheyyuka odd(n) { thirichu n == 0 ? thetu : even(n - 1) }
+    test.equal(even(10), sheri)
+    cheyyuka nothing() { }
+    test.equal(nothing(), illa)
+})
+
+test.run("operators ?: ?? ?. and short circuit", cheyyuka() {
+    ithu u = {name: illa, deep: {v: 1}}
+    test.equal(u.name ?? "none", "none")
+    test.equal(0 ?? 5, 0)
+    test.equal(u?.deep?.v, 1)
+    test.equal(u.nope?.v, illa)
+    test.equal(u.nope?.call(), illa)
+    test.throws(cheyyuka() { thirichu u.nope.v }, "illa")
+    test.equal(thetu && boom(), thetu)
+    test.equal(sheri || boom(), sheri)
+    test.equal(1 > 2 ? "a" : 2 > 1 ? "b" : "c", "b")
+})
+
+test.run("errors: try, catch, finally, throw", cheyyuka() {
+    ithu log = []
+    cheyyuka f(how) {
+        shramikkuka {
+            engil (how == 1) { eriyuka "text" }
+            engil (how == 2) { eriyuka {code: 42, message: "custom"} }
+            engil (how == 3) { thirichu "returned" }
+            thirichu [1][5]
+        } pidikkuka (e) {
+            thirichu e.code ?? e.message
+        } avasanam {
+            log.push(how)
+        }
+    }
+    test.equal(f(1), "text")
+    test.equal(f(2), 42)
+    test.equal(f(3), "returned")
+    test.ok(f(4).contains("out of range"))
+    test.equal(log, [1, 2, 3, 4])
+    shramikkuka {
+        shramikkuka { eriyuka "inner" } avasanam { log.push("f") }
+    } pidikkuka (e) { log.push(e.message) }
+    test.equal(log.slice(4), ["f", "inner"])
+})
+
+vargam Shape {
+    cheyyuka thudakkam(name) { njan.name = name }
+    cheyyuka area() { thirichu 0 }
+    cheyyuka show() { thirichu "${njan.name}: ${njan.area()}" }
+}
+vargam Square : Shape {
+    cheyyuka thudakkam(side) {
+        amma.thudakkam("square")
+        njan.side = side
+    }
+    cheyyuka area() { thirichu njan.side * njan.side }
+    cheyyuka show() { thirichu "[" + amma.show() + "]" }
+}
+vargam Cube : Square {
+    cheyyuka area() { thirichu amma.area() * 6 }
+}
+
+test.run("classes, inheritance and super", cheyyuka() {
+    test.equal(Square(3).show(), "[square: 9]")
+    test.equal(Cube(2).show(), "[square: 24]")
+    ithu c = Cube(1)
+    test.ok(aano(c, Shape) && !aano(Shape("x"), Square))
+    test.equal(tharam(c), "Cube")
+    ithu m = c.area
+    test.equal(m(), 6)
+    c.side += 1
+    test.equal([c].map(cheyyuka(x) { thirichu x.area() }), [24])
+    test.throws(cheyyuka() { thirichu c.sdie }, "no such field")
+    test.equal(json.stringify(c), `{"name":"square","side":2}`)
+})
+
+ithu total = 10
+cheyyuka bump() { ithu total = total + 1 }
+cheyyuka shadow() { puthiya total = 0; total += 5; thirichu total }
+sthiram LIMIT = 3
+
+test.run("scope: ithu writes outward, puthiya stays local", cheyyuka() {
+    bump()
+    test.equal(total, 11)
+    test.equal(shadow(), 5)
+    test.equal(total, 11)
+    test.throws(cheyyuka() { LIMIT = 4 }, "constant")
+    test.throws(cheyyuka() { unknownName = 4 }, "declare it with ithu")
+    engil (sheri) { puthiya total = "block"; test.equal(total, "block") }
+    test.equal(total, 11)
+})
+
+// a function and a variable may share a name, as in Manglish 2
+cheyyuka thuka(a, b) { thirichu a + b }
+ithu thuka = thuka(1, 2)
+test.run("function and variable with the same name", cheyyuka() {
+    test.equal(thuka, 3)
+    test.equal(thuka(2, 2), 4)
+})
+
+test.run("time travel", cheyyuka() {
+    ithu x = 1
+    ithu x = 2
+    x = 3
+    x += 1
+    test.equal(pandu x, 3)
+    test.equal(pandu x 3, 1)
+    test.equal(orma x, [1, 2, 3, 4])
+    madakkuka x 2
+    test.equal(x, 2)
+    test.equal(orma x, [1, 2])
+    test.throws(cheyyuka() { thirichu pandu x 9 }, "history too short")
+    cheyyuka g(p) { p = p + 1; thirichu [pandu p, p] }
+    test.equal(g(5), [5, 6])
+    oro (i ithil [7]) { i = 8; test.equal(orma i, [7, 8]) }
+})
+
+test.run("string building keeps values separate", cheyyuka() {
+    ithu a = "x"
+    ithu b = a
+    ithu a = a + "1" + "2"
+    a += "3"
+    test.equal([a, b], ["x123", "x"])
+    ithu m = {}
+    ithu k = "key"
+    m[k] = 1
+    k += "2"
+    test.equal(m, {key: 1})
+    ithu s = "a"
+    ithu s = s + (s + "b")
+    test.equal(s, "aab")
+})
+
+test.run("method chains can span lines; comments; semicolons", cheyyuka() {
+    ithu r = [1, 2, 3]
+        .map(cheyyuka(x) { thirichu x + 1 })   // comment in between
+        .join(",")
+    /* block
+       comment */
+    ithu p = 1; ithu q = 2
+    test.equal(r + p + q, "2,3,412")
+})
+
+test.run("deep recursion is an error, not a crash", cheyyuka() {
+    cheyyuka down(n) { thirichu down(n + 1) + 1 }
+    test.throws(cheyyuka() { down(0) }, "stack overflow")
+    cheyyuka depth(n) { thirichu n == 0 ? 0 : 1 + depth(n - 1) }
+    test.equal(depth(20000), 20000)
+})
+
+test.run("reference cycles are collected", cheyyuka() {
+    os.collect()
+    ithu before = os.memory()
+    oro (i ithil range(5000)) {
+        puthiya a = {}
+        a.me = a
+        puthiya f = illa
+        f = cheyyuka() { thirichu f }
+    }
+    os.collect()
+    test.ok(os.memory() - before < 100, "leaked ${os.memory() - before}")
+    ithu list = illa
+    oro (i ithil range(200000)) { list = {next: list} }
+    list = illa
+})
+
+ithu lib = ulpeduthuka "lib/shapes.mang"
+test.run("modules", cheyyuka() {
+    test.equal(lib.double(4), 8)
+    test.equal(lib.NAME, "shapes")
+    test.equal(has(lib, "_secret"), thetu)
+    lib.tick()
+    test.equal(ulpeduthuka("lib/shapes.mang").tick(), 2)
+    shramikkuka { lib.broken() } pidikkuka (e) { test.equal([e.file, e.line], ["shapes.mang", 9]) }
+    test.throws(cheyyuka() { ulpeduthuka "lib/missing.mang" }, "cannot open file")
+    test.throws(cheyyuka() { ulpeduthuka "lib/loop_a.mang" }, "circular import")
+})

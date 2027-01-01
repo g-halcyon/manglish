@@ -1,0 +1,31 @@
+// Classes, inheritance and error handling
+vargam Account {
+    cheyyuka thudakkam(udama, balance = 0) {
+        njan.udama = udama
+        njan.balance = balance
+    }
+    cheyyuka pinvalikkuka(amount) {
+        engil (amount > njan.balance) {
+            eriyuka {message: "balance pora", venam: amount - njan.balance}
+        }
+        njan.balance -= amount
+    }
+    cheyyuka show() { thirichu "${njan.udama}: Rs ${njan.balance}" }
+}
+
+vargam Savings : Account {
+    cheyyuka palisha(percent) { njan.balance += njan.balance * percent / 100 }
+    cheyyuka show() { thirichu amma.show() + " (savings)" }
+}
+
+ithu a = Savings("Anu", 1000)
+a.palisha(5)
+kanikkuka a.show()
+
+shramikkuka {
+    a.pinvalikkuka(5000)
+} pidikkuka (e) {
+    kanikkuka "Pattilla: ${e.message}, Rs ${e.venam} koodi venam"
+} avasanam {
+    kanikkuka "Kazhinju"
+}

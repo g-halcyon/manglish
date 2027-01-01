@@ -1,0 +1,5 @@
+* text=auto
+*.sh text eol=lf
+*.mang text eol=lf
+*.bat text eol=crlf
+tests/expected/*.txt text eol=lf

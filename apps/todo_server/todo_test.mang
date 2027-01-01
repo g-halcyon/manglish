@@ -1,0 +1,61 @@
+// End-to-end tests: a real server and an in-memory database.
+ithu app = ulpeduthuka("app.mang").create(ulpeduthuka("store.mang").open(":memory:"), "test-secret")
+ithu base = "http://127.0.0.1:${app.start(0)}/api"
+
+// A tiny client that remembers its session cookie.
+vargam Client {
+    cheyyuka thudakkam() { njan.cookie = "" }
+    cheyyuka send(method, path, body = illa) {
+        ithu r = http.request(method, base + path, body, {headers: {Cookie: njan.cookie}})
+        ithu c = r.headers["set-cookie"]
+        engil (c) { njan.cookie = c.split(";")[0] }
+        thirichu r
+    }
+}
+
+ithu anu = Client()
+ithu binu = Client()
+
+test.run("register and sign in", cheyyuka() {
+    test.equal(anu.send("GET", "/todos").status, 401)
+    test.equal(anu.send("POST", "/register", {email: "Anu@Example.com", password: "valiya rahasyam"}).status, 201)
+    test.equal(anu.send("GET", "/me").json.email, "anu@example.com")
+    test.equal(Client().send("POST", "/register", {email: "anu@example.com", password: "valiya rahasyam"}).status, 409)
+    test.equal(Client().send("POST", "/login", {email: "anu@example.com", password: "wrong one"}).status, 401)
+    test.equal(Client().send("POST", "/login", {email: "anu@example.com", password: "valiya rahasyam"}).status, 200)
+    oro (bad ithil [illa, {}, {email: "x", password: "long enough"}, {email: "a@b.c", password: "short"}, {email: 1, password: 2}, [1]]) {
+        test.equal(Client().send("POST", "/register", bad).status, 400)
+    }
+})
+
+test.run("todo life cycle", cheyyuka() {
+    ithu t = anu.send("POST", "/todos", {title: "  Chaya undakkuka ☕ "}).json
+    test.equal([t.title, t.done], ["Chaya undakkuka ☕", thetu])
+    test.equal(anu.send("PATCH", "/todos/${t.id}", {done: sheri}).json.done, sheri)
+    test.equal(anu.send("PATCH", "/todos/${t.id}", {title: "New"}).json, {...t, title: "New", done: sheri})
+    test.equal(anu.send("PATCH", "/todos/${t.id}", {done: "yes"}).status, 400)
+    oro (bad ithil [{title: "   "}, {title: 5}, {}, ["title"], illa]) { test.equal(anu.send("POST", "/todos", bad).status, 400) }
+    test.equal(anu.send("PATCH", "/todos/${t.id}", [1]).status, 200)
+    test.equal(anu.send("GET", "/todos").json.length, 1)
+    test.equal(anu.send("DELETE", "/todos/${t.id}").status, 204)
+    test.equal(anu.send("DELETE", "/todos/${t.id}").status, 404)
+})
+
+test.run("users cannot touch each other's todos", cheyyuka() {
+    binu.send("POST", "/register", {email: "binu@example.com", password: "vere rahasyam"})
+    ithu t = anu.send("POST", "/todos", {title: "private"}).json
+    test.equal(binu.send("GET", "/todos").json, [])
+    test.equal(binu.send("PATCH", "/todos/${t.id}", {title: "hacked"}).status, 404)
+    test.equal(binu.send("DELETE", "/todos/${t.id}").status, 404)
+    test.equal(anu.send("GET", "/todos").json[0].title, "private")
+})
+
+test.run("sessions cannot be forged, and sign-out works", cheyyuka() {
+    ithu fake = Client()
+    fake.cookie = "session=" + crypto.signToken({user: 1}, "guess")
+    test.equal(fake.send("GET", "/me").status, 401)
+    anu.send("POST", "/logout")
+    test.equal(anu.send("GET", "/me").status, 401)
+})
+
+app.stop()

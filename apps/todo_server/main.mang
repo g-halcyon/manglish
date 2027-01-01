@@ -1,0 +1,31 @@
+// ============================================================================
+// Todo server — a complete backend in Manglish: accounts, sessions, a SQLite
+// database, a JSON API and a web page.
+//
+// Run:    manglish apps/todo_server/main.mang      then open http://localhost:8080
+// Test:   manglish test apps/todo_server
+// Build:  manglish build apps/todo_server/main.mang -o todo     (ship with public/)
+//
+// Settings (environment variables):
+//   PORT            port to listen on                       (8080)
+//   HOST            use 0.0.0.0 to accept outside traffic   (127.0.0.1)
+//   DB_PATH         database file                           (todo.db next to this file)
+//   SESSION_SECRET  signs the session cookies; set this in production
+//   SECURE_COOKIES  set to 1 when served over HTTPS
+// ============================================================================
+ithu store = ulpeduthuka "store.mang"
+ithu api = ulpeduthuka "app.mang"
+
+ithu port = akkam(os.env("PORT", "8080"))
+ithu host = os.env("HOST", "127.0.0.1")
+ithu secret = os.env("SESSION_SECRET")
+engil (!secret) {
+    os.error("SESSION_SECRET illa: server restart cheythal ellavarum veendum login cheyyanam (sessions will not survive a restart)")
+    secret = crypto.randomHex(32)
+}
+
+ithu data = store.open(os.env("DB_PATH", file.join(os.dir, "todo.db")))
+ithu app = api.create(data, secret, os.env("SECURE_COOKIES") == "1")
+
+kanikkuka "Server thayyar: http://localhost:${port}"
+app.listen(port, host)

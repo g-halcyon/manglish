@@ -2,15 +2,15 @@
 #pragma once
 #include <string>
 #include <iostream>
-#include <sstream>
+#include <cstdlib>
 #include <cmath>
 #include <cstdio>
 
 struct MValue {
-    int t;              // 0 = number, 1 = string
+    int t;              // 0 = number, 1 = string, 2 = illa (null)
     double n;
     std::string s;
-    MValue() : t(0), n(0) {}
+    MValue() : t(2), n(0) {}
     MValue(double d) : t(0), n(d) {}
     MValue(int i) : t(0), n(i) {}
     MValue(const char* c) : t(1), n(0), s(c) {}
@@ -19,14 +19,17 @@ struct MValue {
 
 inline std::string m_str(const MValue& v) {
     if (v.t == 1) return v.s;
+    if (v.t == 2) return "illa";
     double d = v.n;
     if (std::isfinite(d) && d == std::floor(d) && std::fabs(d) < 1e15) {
         char b[32]; std::snprintf(b, sizeof(b), "%lld", (long long)d); return b;
     }
-    std::ostringstream o; o << d; return o.str();
+    char b[40];                 // shortest text that reads back as the same number
+    for (int p = 15; p <= 17; ++p) { std::snprintf(b, sizeof(b), "%.*g", p, d); if (std::strtod(b, nullptr) == d) break; }
+    return b;
 }
 
-inline bool m_truthy(const MValue& v) { return v.t == 1 ? !v.s.empty() : v.n != 0; }
+inline bool m_truthy(const MValue& v) { return v.t == 1 ? !v.s.empty() : v.t == 0 && v.n != 0; }
 
 inline MValue m_add(const MValue& a, const MValue& b) {
     if (a.t == 0 && b.t == 0) return MValue(a.n + b.n);
@@ -52,8 +55,6 @@ inline MValue m_lt(const MValue& a, const MValue& b) { return MValue(m_cmp(a, b)
 inline MValue m_gt(const MValue& a, const MValue& b) { return MValue(m_cmp(a, b) > 0 ? 1 : 0); }
 inline MValue m_le(const MValue& a, const MValue& b) { return MValue(m_cmp(a, b) <= 0 ? 1 : 0); }
 inline MValue m_ge(const MValue& a, const MValue& b) { return MValue(m_cmp(a, b) >= 0 ? 1 : 0); }
-inline MValue m_and(const MValue& a, const MValue& b) { return MValue(m_truthy(a) && m_truthy(b) ? 1 : 0); }
-inline MValue m_or(const MValue& a, const MValue& b) { return MValue(m_truthy(a) || m_truthy(b) ? 1 : 0); }
 inline MValue m_not(const MValue& a) { return MValue(m_truthy(a) ? 0 : 1); }
 
 inline void m_print(const MValue& v) { std::cout << m_str(v) << "\n"; }

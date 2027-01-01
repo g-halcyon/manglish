@@ -1,0 +1,11 @@
+// A small JSON API.  Run it, then open http://localhost:8080/namaskaram/Anu
+ithu app = http.server()
+
+app.get("/", cheyyuka() { thirichu http.html("<h1>Namaskaram, Lokame!</h1>") })
+
+app.get("/namaskaram/:peru", cheyyuka(req) {
+    thirichu {message: "Namaskaram, ${req.params.peru}!", samayam: time.iso()}
+})
+
+kanikkuka "http://localhost:8080"
+app.listen(8080)

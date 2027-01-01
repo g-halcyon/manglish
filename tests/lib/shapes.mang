@@ -1,0 +1,10 @@
+// Imported by language_test.mang
+sthiram NAME = "shapes"
+ithu _secret = 1
+ithu _ticks = 0
+cheyyuka double(x) { thirichu x * 2 }
+cheyyuka tick() { _ticks += 1; thirichu _ticks }
+
+cheyyuka broken() {
+    thirichu 1 / 0
+}

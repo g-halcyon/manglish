@@ -306,7 +306,7 @@ cheyyuka parseAnd() {
     ithu left = parseCmp()
     vare (atOp("&&")) {
         adv()
-        ithu left = "m_and(" + left + ", " + parseCmp() + ")"
+        ithu left = "MValue(m_truthy(" + left + ") && m_truthy(" + parseCmp() + ") ? 1 : 0)"
     }
     thirichu left
 }
@@ -315,7 +315,7 @@ cheyyuka parseOr() {
     ithu left = parseAnd()
     vare (atOp("||")) {
         adv()
-        ithu left = "m_or(" + left + ", " + parseAnd() + ")"
+        ithu left = "MValue(m_truthy(" + left + ") || m_truthy(" + parseAnd() + ") ? 1 : 0)"
     }
     thirichu left
 }
@@ -470,6 +470,7 @@ engil (neelam(ARGS) < 1) {
     }
     engil (ERRORS > 0) {
         kanikkuka "Ayyo! " + ERRORS + " compile errors."
+        os.exit(1)
     } illengil {
         ithu final = "#include " + QUOTE + "preamble.h" + QUOTE + NL + NL + PROTO + NL + FOUT + "int main() {" + NL + MOUT + IND + "return 0;" + NL + "}" + NL
         ezhuthuka(outFile, final)

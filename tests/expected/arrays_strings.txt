@@ -1,0 +1,9 @@
+Array: shreni[10, 20, 30, 40]
+Neelam (length): 4
+Randamathe (second): 20
+Maattiya shesham: shreni[99, 20, 30, 40]
+Split: shreni["kerala", "karnataka", "tamilnadu"]
+Join: kerala | karnataka | tamilnadu
+Substring: kerala
+Thuka (sum): 189
+Tharam (type of s): vakku

@@ -1,0 +1,24 @@
+// Runs every deterministic example and compares it with tests/expected/<name>.txt
+ithu root = file.join(os.dir, "..")
+ithu runs = file.list(file.join(os.dir, "expected")).map(cheyyuka(f) {
+    ithu name = f.replace(".txt", "")
+    ithu src = file.join(root, name == "selfhost" ? "selfhost/test_input.mang" : "examples/${name}.mang")
+    thirichu {name, want: file.join(os.dir, "expected", f), job: task.run(cheyyuka() { thirichu os.exec(`"${os.exe}" "${src}"`) })}
+})
+oro (r ithil runs) {
+    test.run("example: " + r.name, cheyyuka() {
+        ithu got = r.job.wait()
+        test.equal(got.code, 0)
+        test.equal(got.output.lines(), file.read(r.want).lines())
+    })
+}
+
+test.run("calculator app", cheyyuka() {
+    ithu input = file.join(os.dir, "calc_input.tmp")
+    file.write(input, "2 + 3 * (4 - 1)\n0.1 + 0.2\nveru(2)\n1/0\nmadakkuka\n\n")
+    ithu out = os.exec(`"${os.exe}" "${file.join(root, "apps/calculator.mang")}" < "${input}"`).output
+    file.remove(input)
+    oro (want ithil ["= 11", "= 0.3\n", "= 1.4142135624", "division by zero", "Madakki. ans = 0.3"]) {
+        test.ok(out.replace("\r", "").contains(want), "missing: " + want)
+    }
+})

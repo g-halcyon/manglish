@@ -1,0 +1,25 @@
+// Maps, closures and array methods
+ithu kada = [
+    {peru: "Chaya", vila: 12, ennam: 3},
+    {peru: "Pazhampori", vila: 15, ennam: 2},
+    {peru: "Vada", vila: 10, ennam: 0}
+]
+
+ithu thuka = kada
+    .filter(cheyyuka(x) { thirichu x.ennam > 0 })
+    .map(cheyyuka(x) { thirichu x.vila * x.ennam })
+    .sum()
+kanikkuka "Aake (total): Rs ${thuka.fixed(2)}"
+
+oro (i, x ithil kada) {
+    kanikkuka "${i + 1}. ${x.peru.padEnd(12, ".")} ${x.ennam > 0 ? "undu" : "theernnu"}"
+}
+
+// A function that remembers its own state
+cheyyuka counter(start = 0) {
+    puthiya n = start
+    thirichu cheyyuka() { n += 1; thirichu n }
+}
+ithu next = counter(10)
+next()
+kanikkuka "Next: " + next()

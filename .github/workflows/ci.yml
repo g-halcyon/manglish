@@ -1,0 +1,45 @@
+name: CI
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  unix:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: ./build.sh
+      - run: ./manglish test .
+
+  sanitizers:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: CXX="c++ -fsanitize=address,undefined -fno-sanitize-recover=undefined" ./build.sh
+      # detect_leaks=0: the AST and globals are intentionally never freed
+      - run: ./manglish test .
+        env:
+          ASAN_OPTIONS: detect_leaks=0
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: .\build.bat
+        shell: cmd
+      - run: .\manglish.exe test .
+        shell: cmd
+      - name: Self-hosted compiler matches the interpreter
+        shell: cmd
+        run: |
+          call .\mangc.bat selfhost\test_input.mang selfhost_test.exe || exit /b 1
+          .\manglish.exe selfhost\test_input.mang > a.txt
+          .\selfhost_test.exe > b.txt
+          fc a.txt b.txt

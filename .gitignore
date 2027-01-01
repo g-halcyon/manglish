@@ -1,14 +1,21 @@
-# build artifacts (all exes are built from source)
+# build artifacts (all executables are built from source)
+/build/
+/manglish
 *.exe
 *.obj
 *.pdb
 *.ilk
+*.manifest
+!src/manglish.manifest
 
 # self-hosted compiler output
 selfhost/gen.cpp
 selfhost/out.cpp
 
-# scratch files from the test checklist
-a.txt
-b.txt
-*.manifest
+# scratch files and local data
+/a.txt
+/b.txt
+*.tmp
+*.db
+*.db-shm
+*.db-wal

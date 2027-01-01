@@ -1,0 +1,107 @@
+// HTTP server and client, talking to each other.
+
+ithu app = http.server()
+ithu seen = []
+
+app.use(cheyyuka(req) {
+    seen.push(req.path)
+    engil (req.path == "/blocked") { thirichu http.response(403, {error: "no"}) }
+})
+app.get("/", cheyyuka() { thirichu http.html("<h1>Namaskaram</h1>") })
+app.get("/text", cheyyuka(req) { thirichu "<plain>" })
+app.get("/users/:id/posts/:post", cheyyuka(req) { thirichu req.params })
+app.get("/files/*", cheyyuka(req) { thirichu req.params })
+app.get("/query", cheyyuka(req) { thirichu req.query })
+app.post("/echo", cheyyuka(req) { thirichu http.response(201, {json: req.json, form: req.form, len: req.body.length}) })
+app.post("/upload", cheyyuka(req) { thirichu {form: req.form, files: req.files} })
+app.get("/nothing", cheyyuka(req) { })
+app.get("/crash", cheyyuka(req) { thirichu illa.secretDetail })
+app.get("/cookies", cheyyuka(req) {
+    thirichu http.response(200, req.cookies, {"Set-Cookie": [http.cookie("a", "1 2"), http.cookie("b", "x", {maxAge: 5, httpOnly: thetu})]})
+})
+app.get("/badheader", cheyyuka(req) { thirichu http.response(200, "x", {"X-A": "1\r\nX-Evil: 1"}) })
+app.get("/slow", cheyyuka(req) { task.sleep(200); thirichu "slow" })
+app.delete("/thing", cheyyuka(req) { thirichu illa })
+app.get("/go", cheyyuka(req) { thirichu http.redirect("/text") })
+app.static("/assets", file.join(os.dir, "lib"))
+app.maxBody(100000)
+
+ithu base = "http://127.0.0.1:${app.start(0)}"
+
+test.run("responses", cheyyuka() {
+    ithu r = http.get(base + "/")
+    test.equal([r.status, r.ok, r.body], [200, sheri, "<h1>Namaskaram</h1>"])
+    test.ok(r.headers["content-type"].startsWith("text/html"))
+    test.ok(http.get(base + "/text").headers["content-type"].startsWith("text/plain"))
+    test.equal(http.get(base + "/nothing").status, 204)
+    test.equal(http.delete(base + "/thing").status, 204)
+    test.equal(http.get(base + "/go").body, "<plain>")
+})
+
+test.run("routing and parameters", cheyyuka() {
+    test.equal(http.get(base + "/users/7/posts/a%2Fb%20c").json, {id: "7", post: "a/b c"})
+    test.equal(http.get(base + "/files/a/b/c").json, {"*": "a/b/c"})
+    test.equal(http.get(base + "/query?q=a+b&x=%E0%B4%85&empty").json, {q: "a b", x: "അ", empty: ""})
+    test.equal(http.get(base + "/missing").status, 404)
+    test.equal(http.post(base + "/text").status, 405)
+    test.equal(http.get(base + "/blocked").json, {error: "no"})
+    test.ok(seen.contains("/blocked"))
+})
+
+test.run("bodies", cheyyuka() {
+    ithu r = http.post(base + "/echo", {a: [1, "രണ്ട്"]})
+    test.equal([r.status, r.json.json], [201, {a: [1, "രണ്ട്"]}])
+    ithu f = http.post(base + "/echo", "n=1&t=a%26b", {headers: {"Content-Type": "application/x-www-form-urlencoded"}})
+    test.equal(f.json.form, {n: "1", t: "a&b"})
+    test.equal(http.post(base + "/echo", "{bad", {headers: {"Content-Type": "application/json"}}).status, 400)
+    test.equal(http.post(base + "/echo", "x".repeat(100000)).json.len, 100000)
+    test.equal(http.post(base + "/echo", "x".repeat(100001)).status, 413)
+    ithu body = "--B\r\nContent-Disposition: form-data; name=\"t\"\r\n\r\nhello\r\n--B\r\nContent-Disposition: form-data; name=\"f\"; filename=\"a.txt\"\r\nContent-Type: text/plain\r\n\r\nline1\r\nline2\r\n--B--\r\n"
+    ithu u = http.post(base + "/upload", body, {headers: {"Content-Type": "multipart/form-data; boundary=B"}})
+    test.equal(u.json, {form: {t: "hello"}, files: [{name: "f", filename: "a.txt", type: "text/plain", data: "line1\r\nline2"}]})
+})
+
+test.run("errors stay private", cheyyuka() {
+    ithu r = http.get(base + "/crash")
+    test.equal([r.status, r.json], [500, {error: "internal server error"}])
+    test.equal(http.get(base + "/badheader").status, 500)
+    app.onError(cheyyuka(e, req) { thirichu http.response(418, {at: req.path}) })
+    test.equal(http.get(base + "/crash").json, {at: "/crash"})
+})
+
+test.run("cookies", cheyyuka() {
+    ithu r = http.get(base + "/cookies", {headers: {Cookie: "s=abc; t=1%202"}})
+    test.equal(r.json, {s: "abc", t: "1 2"})
+    test.ok(r.headers["set-cookie"].contains("a=1%202; Path=/; HttpOnly; SameSite=Lax"))
+    test.ok(r.headers["set-cookie"].contains("b=x; Path=/; Max-Age=5; SameSite=Lax"))
+})
+
+test.run("static files cannot escape their folder", cheyyuka() {
+    test.ok(http.get(base + "/assets/shapes.mang").body.contains("Imported by"))
+    oro (p ithil ["/assets/..%2Flanguage_test.mang", "/assets/%2e%2e/language_test.mang", "/assets/..%5Clanguage_test.mang", "/assets/shapes.mang.", "/assets/C:%5CWindows%5Cwin.ini", "/assets/"]) {
+        test.equal(http.get(base + p).status, 404)
+    }
+})
+
+test.run("requests that wait do not block each other", cheyyuka() {
+    ithu t0 = time.clock()
+    ithu r = task.all(range(8).map(cheyyuka(i) { thirichu cheyyuka() { thirichu http.get(base + "/slow").body } }))
+    test.equal(r.length, 8)
+    test.ok(time.clock() - t0 < 1000, "took ${time.clock() - t0} ms")
+})
+
+test.run("client errors", cheyyuka() {
+    test.throws(cheyyuka() { http.get("ftp://x") }, "http://")
+    test.throws(cheyyuka() { http.get("http://127.0.0.1:1/", {timeout: 3000}) })
+    test.throws(cheyyuka() { http.get(base + "/slow", {timeout: 50}) }, "timed out")
+    test.throws(cheyyuka() { http.get(base, {headers: {"A": "x\r\ny"}}) }, "invalid header")
+})
+
+test.run("cors", cheyyuka() {
+    app.cors("https://example.com")
+    test.equal(http.get(base + "/text").headers["access-control-allow-origin"], "https://example.com")
+    ithu r = http.request("OPTIONS", base + "/echo", illa, {headers: {"Access-Control-Request-Method": "POST", "Access-Control-Request-Headers": "content-type"}})
+    test.equal([r.status, r.headers["access-control-allow-headers"]], [204, "content-type"])
+})
+
+app.stop()

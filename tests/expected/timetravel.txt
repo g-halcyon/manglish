@@ -1,0 +1,9 @@
+Ippol (now):            90
+Pandu (1 back):         40
+Pandu 3 (3 back):       10
+Orma (full timeline):   shreni[10, 25, 40, 90]
+Maattam (delta):        50
+Madakkiya shesham (after rewind): 25
+start-0-1-2
+Randu step pandu: start-0
+Timeline: shreni["start", "start-0", "start-0-1", "start-0-1-2"]

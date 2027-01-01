@@ -253,7 +253,7 @@ cheyyuka evalLine(s) {
     engil (CERR == "" && pkT() != "eof") {
         ithu CERR = "avasanam extra token: '" + pkV() + "'"
     }
-    thirichu r
+    thirichu math.round(r, 10)       // hides binary noise: 0.1 + 0.2 = 0.3
 }
 
 // ---------------- the app ----------------
@@ -308,6 +308,6 @@ vare (sheri) {
     ithu ANS = r
     kanikkuka "= " + ANS
     engil (neelam(orma ANS) > 2) {
-        kanikkuka "  (munpathe utharathil ninnu maattam: " + (ANS - pandu ANS) + ")"
+        kanikkuka "  (munpathe utharathil ninnu maattam: " + math.round(ANS - pandu ANS, 10) + ")"
     }
 }
