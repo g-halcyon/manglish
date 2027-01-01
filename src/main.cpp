@@ -198,6 +198,14 @@ static int start(int argc, char** argv) {
     return runProgram(cmd, rest, dirName(absolutePath(cmd)));
 }
 
+// The address sanitizer cannot unwind more than 64 MB of stack: it then reports
+// errors that are not there (github.com/google/sanitizers/issues/189).
+#ifdef __SANITIZE_ADDRESS__
+static const size_t MAIN_STACK = 60u << 20;
+#else
+static const size_t MAIN_STACK = 256u << 20;
+#endif
+
 int main(int argc, char** argv) {
 #ifdef _WIN32
     SetConsoleOutputCP(CP_UTF8);
@@ -209,6 +217,6 @@ int main(int argc, char** argv) {
         try { code = start(argc, argv); }
         catch (ScriptError& e) { writeErr(e.report()); }
         catch (std::exception& e) { writeErr(std::string("Ayyo! ") + e.what() + "\n"); }
-    }, 256u << 20, true);
+    }, MAIN_STACK, true);
     quit(code);
 }
