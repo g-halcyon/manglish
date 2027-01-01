@@ -14,7 +14,9 @@ ithu app = http.server()
 app.get("/notes", cheyyuka() { thirichu d.query("SELECT * FROM notes") })
 
 app.post("/notes", cheyyuka(req) {
-    ithu r = d.run("INSERT INTO notes (text) VALUES (?)", [vakku(req.json?.text)])
+    ithu text = tharam(req.json) == "nighandu" ? req.json.text : illa
+    engil (tharam(text) != "vakku") { thirichu http.response(400, {error: "text is required"}) }
+    ithu r = d.run("INSERT INTO notes (text) VALUES (?)", [text])
     thirichu http.response(201, {id: r.lastId})
 })
 
