@@ -6,11 +6,12 @@
 // Exits with an error if a message is lost. With RESULT=file.json it also saves
 // the result.
 
-ithu people = akkam(ARGS[0] ?? 10000)
-ithu roomCount = akkam(ARGS[1] ?? 5)
-ithu rate = akkam(ARGS[2] ?? 20)
-ithu seconds = akkam(ARGS[3] ?? 15)
-ithu base = ARGS[4] ?? "ws://127.0.0.1:8080"
+cheyyuka setting(i, usual) { thirichu i < ARGS.length ? ARGS[i] : usual }
+ithu people = akkam(setting(0, 10000))
+ithu roomCount = akkam(setting(1, 5))
+ithu rate = akkam(setting(2, 20))
+ithu seconds = akkam(setting(3, 15))
+ithu base = setting(4, "ws://127.0.0.1:8080")
 ithu rooms = ["lobby", "malayalam", "code", "cinema", "music"].slice(0, roomCount)
 
 ithu sockets = []

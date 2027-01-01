@@ -199,6 +199,8 @@ app.get("/hello/:name", cheyyuka(req) { thirichu html.h1("Hello ", req.params.na
   available, and using them is an error. `manglish web` warns about `file` and
   `db` when compiling.
 - `kanikkuka` writes to the browser's console; `parayuka` asks in a small dialog.
+- The last digit of `math.pow`, `math.sin` and the like can differ a little between
+  browsers.
 - Recursion is limited to a few thousand calls, less than outside the browser.
 - The page contains its script, about 70 KB for the runtime plus your program. A strict
   `Content-Security-Policy` without inline scripts therefore blocks it.

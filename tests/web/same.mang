@@ -4,7 +4,7 @@ ithu seed = 12345
 cheyyuka rnd() { seed = (seed * 1103515245 + 12345) % 2147483648; thirichu seed / 2147483648 }
 oro (i ithil range(3000)) {
     ithu e = math.floor(rnd() * 44) - 22
-    ithu x = (rnd() - 0.5) * math.pow(10, e)
+    ithu x = (rnd() - 0.5) * akkam("1e${e}")      // the last digit of math.pow depends on the browser
     engil (i % 5 == 0) { ithu x = math.round(x * 8) / 8 }
     engil (i % 7 == 0) { ithu x = math.floor(rnd() * 2000) / 16 }
     ithu d = math.floor(rnd() * 8)
