@@ -406,8 +406,8 @@ bool parseIso(const std::string& s, double& out) {
 // ---------------------------------------------------------------------------
 // regex
 // ---------------------------------------------------------------------------
-const std::regex& compiled(const std::string& pat, const std::string& flags) {
-    static auto* cache = new std::unordered_map<std::string, std::regex>();
+std::regex compiled(const std::string& pat, const std::string& flags) {
+    static auto* cache = new std::unordered_map<std::string, std::regex>();   // copies share the compiled form
     std::string key = flags + "/" + pat;
     auto it = cache->find(key);
     if (it != cache->end()) return it->second;
@@ -468,13 +468,13 @@ void initData() {
         });
 
     ModuleBuilder("regex")
-        .fn("test", 2, 3, [](Args& a) { auto& re = compiled(a.str(0), a.str(2, "")); return guarded([&] { return B(std::regex_search(a.str(1), re)); }); })
+        .fn("test", 2, 3, [](Args& a) { auto re = compiled(a.str(0), a.str(2, "")); return guarded([&] { return B(std::regex_search(a.str(1), re)); }); })
         .fn("match", 2, 3, [](Args& a) {
-            auto& re = compiled(a.str(0), a.str(2, ""));
+            auto re = compiled(a.str(0), a.str(2, ""));
             return guarded([&] { std::smatch m; return std::regex_search(a.str(1), m, re) ? matchValue(m) : Value(); });
         })
         .fn("matchAll", 2, 3, [](Args& a) {
-            auto& re = compiled(a.str(0), a.str(2, ""));
+            auto re = compiled(a.str(0), a.str(2, ""));
             const std::string& s = a.str(1);
             return guarded([&] {
                 Value r = Value::arr();
@@ -483,11 +483,11 @@ void initData() {
             });
         })
         .fn("replace", 3, 4, [](Args& a) {                    // replacement text ($1) or function(match)
-            auto& pat = compiled(a.str(0), a.str(3, ""));
+            auto pat = compiled(a.str(0), a.str(3, ""));
             const std::string& s = a.str(1);
             if (a.v[2].isStr()) return guarded([&] { return S(std::regex_replace(s, pat, a.str(2))); });
             Value fn = a.fn(2);
-            std::regex re = pat;                              // the callback may use other patterns
+            const std::regex& re = pat;
             std::string out; size_t last = 0;
             auto next = [&](std::sregex_iterator& it) { guarded([&] { ++it; return 0; }); };
             std::sregex_iterator it = guarded([&] { return std::sregex_iterator(s.begin(), s.end(), re); }), end;

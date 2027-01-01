@@ -16,6 +16,7 @@
 #define NOMINMAX
 #include <windows.h>
 #include <io.h>
+#include <intrin.h>
 #include <process.h>
 #else
 #include <pthread.h>
@@ -95,9 +96,16 @@ void notifyAll() { gCond.notify_all(); }
 void addLive(int d) { gLive += d; notifyAll(); }
 void waitForLive() { waitUntil([] { return gLive == 0; }); }
 
+// Where the stack is now. A local's address would do in most builds, but the
+// address sanitizer moves locals to the heap.
+#ifdef _MSC_VER
+#define STACK_HERE ((const char*)_AddressOfReturnAddress())
+#else
+#define STACK_HERE ((const char*)__builtin_frame_address(0))
+#endif
+
 static void threadBody(std::function<void()>& fn, size_t stackBytes) {
-    char here;
-    tl.stackLimit = &here - stackBytes + 256 * 1024;
+    tl.stackLimit = STACK_HERE - stackBytes + 256 * 1024;
     fn();
 }
 struct ThreadStart { std::function<void()> fn; size_t stack; };
@@ -134,8 +142,7 @@ void spawnThread(std::function<void()> fn, size_t stack, bool join) {
 #endif
 
 void checkStack() {
-    char here;
-    if (&here < tl.stackLimit) fail("recursion valare aazham (stack overflow)");
+    if (STACK_HERE < tl.stackLimit) fail("recursion valare aazham (stack overflow)");
 }
 
 // ---------------------------------------------------------------------------
