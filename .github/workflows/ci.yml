@@ -22,7 +22,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: CXX="c++ -fsanitize=address,undefined -fno-sanitize-recover=undefined" ./build.sh
+      - run: CXXFLAGS="-g -fsanitize=address,undefined -fno-sanitize-recover=undefined" ./build.sh
       # detect_leaks=0: the AST and globals are intentionally never freed
       - run: ./manglish test .
         env:
